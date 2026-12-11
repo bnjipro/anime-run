@@ -1,5 +1,6 @@
-// Anime Run — étape 3 : ambiance anime (coucher de soleil, cerisiers, effets) + Dash.
+// Anime Run — étape 4 : maillot de bain + sons et musique (voir son.js).
 import * as THREE from 'three';
+import { activer as activerSon, basculerMuet, estMuet, sons, musique } from './son.js';
 
 // ---------------------------------------------------------------------------
 // Réglages
@@ -396,14 +397,33 @@ function creerHeros() {
   heros.add(corps);
 
   const peau = 0xffd7b5;
-  const tenue = 0x3b6bff;
+  const lycra = 0x22c9c0;      // haut de maillot (lycra de surf)
+  const short = 0xff8a1f;      // short de bain
+  const pois = 0xfff3c4;
+  const tong = 0x2f6bff;
   const cheveux = 0xff7a1a;
   const echarpe = 0xff2d55;
 
-  // Buste
-  const buste = bloc(0.8, 0.85, 0.5, tenue);
+  // Buste : lycra de surf turquoise avec une bande blanche
+  const buste = bloc(0.8, 0.85, 0.5, lycra);
   buste.position.y = 1.3;
   corps.add(buste);
+  const bande = bloc(0.82, 0.14, 0.52, 0xffffff, false);
+  bande.position.y = 1.2;
+  corps.add(bande);
+
+  // Short de bain à pois (bassin)
+  const bassin = bloc(0.84, 0.32, 0.54, short);
+  bassin.position.y = 0.78;
+  corps.add(bassin);
+  for (const [x, y] of [[-0.25, 0.84], [0.05, 0.72], [0.3, 0.86]]) {
+    for (const z of [-0.28, 0.28]) {
+      const p = boule(0.06, pois, false);
+      p.scale.z = 0.3;
+      p.position.set(x, y, z);
+      corps.add(p);
+    }
+  }
 
   // Écharpe qui flotte
   const col = bloc(0.9, 0.18, 0.6, echarpe);
@@ -422,6 +442,17 @@ function creerHeros() {
   cheveuxBase.scale.set(1, 0.75, 1);
   cheveuxBase.position.set(0, 0.16, 0.05);
   tete.add(cheveuxBase);
+  // Lunettes de natation relevées sur le front (élastique tout autour de la tête)
+  const elastique = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.045, 8, 32), toon(0x2f6bff));
+  elastique.rotation.x = Math.PI / 2 - 0.35;
+  elastique.position.y = 0.12;
+  tete.add(elastique);
+  for (const cote of [-1, 1]) {
+    const verre = boule(0.12, 0x7fe9ff);
+    verre.scale.set(1, 0.75, 0.5);
+    verre.position.set(cote * 0.17, 0.3, -0.42);
+    tete.add(verre);
+  }
   for (let i = 0; i < 5; i++) {
     const meche = bloc(0.22, 0.22, 0.55, cheveux);
     const a = (i / 4 - 0.5) * 1.6;
@@ -453,13 +484,28 @@ function creerHeros() {
   }
   const brasG = membre(0.24, 0.7, peau, -0.55, 1.65);
   const brasD = membre(0.24, 0.7, peau, 0.55, 1.65);
-  const jambeG = membre(0.3, 0.85, 0x1b1b2f, -0.2, 0.88);
-  const jambeD = membre(0.3, 0.85, 0x1b1b2f, 0.2, 0.88);
-  // Chaussures
+  const jambeG = membre(0.28, 0.85, peau, -0.2, 0.88);
+  const jambeD = membre(0.28, 0.85, peau, 0.2, 0.88);
+  // Manches courtes du lycra
+  for (const bras of [brasG, brasD]) {
+    const manche = bloc(0.3, 0.26, 0.3, lycra);
+    manche.position.y = -0.12;
+    bras.add(manche);
+  }
+  // Jambes du short, puis tongs (semelle + lanière) sous des pieds nus
   for (const jambe of [jambeG, jambeD]) {
-    const chaussure = bloc(0.34, 0.2, 0.48, 0xffffff);
-    chaussure.position.set(0, -0.85, -0.06);
-    jambe.add(chaussure);
+    const jambeShort = bloc(0.36, 0.34, 0.38, short);
+    jambeShort.position.y = -0.14;
+    jambe.add(jambeShort);
+    const pied = bloc(0.28, 0.14, 0.42, peau);
+    pied.position.set(0, -0.84, -0.06);
+    jambe.add(pied);
+    const semelle = bloc(0.34, 0.07, 0.5, tong);
+    semelle.position.set(0, -0.93, -0.06);
+    jambe.add(semelle);
+    const laniere = bloc(0.3, 0.05, 0.06, tong, false);
+    laniere.position.set(0, -0.76, -0.14);
+    jambe.add(laniere);
   }
 
   heros.userData = { corps, brasG, brasD, jambeG, jambeD, pan };
@@ -838,6 +884,7 @@ function verifierCollisions(dz) {
       const y = obj.position.y;
       if (y > joueur.y - 0.4 && y < joueur.y + HEROS_HAUTEUR + 0.2) {
         eclatPiece(obj.position.x, obj.position.y, obj.position.z);
+        sons.piece();
         retirer(i);
         partie.pieces++;
       }
@@ -885,6 +932,7 @@ function vitesseEffective() {
 function lancerDash() {
   if (partie.etat !== 'course' || partie.dashRestant > 0 || partie.dashRecharge > 0) return;
   partie.dashRestant = DASH_DUREE;
+  sons.dash();
 }
 
 function mettreAJourDash(dt) {
@@ -893,6 +941,7 @@ function mettreAJourDash(dt) {
     if (partie.dashRestant === 0) partie.dashRecharge = DASH_RECHARGE; // la recharge commence à la fin du dash
   } else if (partie.dashRecharge > 0) {
     partie.dashRecharge = Math.max(0, partie.dashRecharge - dt);
+    if (partie.dashRecharge === 0) sons.dashPret();
   }
   const cible = partie.dashRestant > 0 ? 1 : 0;
   partie.boost += (cible - partie.boost) * (1 - Math.exp(-8 * dt));
@@ -967,6 +1016,8 @@ function demarrer() {
   if (partie.etat === 'course') return;
   reinitialiser();
   partie.etat = 'course';
+  sons.depart();
+  musique.demarrer();
   ui.depart.hidden = true;
   ui.fin.hidden = true;
   ui.hud.hidden = false;
@@ -981,6 +1032,8 @@ function perdre() {
   ui.flash.classList.remove('actif');
   void ui.flash.offsetWidth;
   ui.flash.classList.add('actif');
+  sons.gameOver();
+  musique.arreter();
   const score = scoreActuel();
   const ancien = lireMeilleurScore();
   const record = score > ancien;
@@ -1006,7 +1059,9 @@ const joueur = {
 
 function changerCouloir(direction) {
   if (partie.etat !== 'course') return;
+  const avant = joueur.couloir;
   joueur.couloir = THREE.MathUtils.clamp(joueur.couloir + direction, -1, 1);
+  if (joueur.couloir !== avant) sons.couloir();
 }
 
 function sauter() {
@@ -1014,11 +1069,16 @@ function sauter() {
   if (joueur.auSol) {
     joueur.vy = FORCE_SAUT;
     joueur.auSol = false;
+    sons.saut();
   }
 }
 
 window.addEventListener('keydown', (e) => {
+  activerSon(); // le navigateur n'autorise le son qu'après un geste du joueur
   switch (e.code) {
+    case 'KeyM':
+      afficherBoutonSon(basculerMuet());
+      break;
     case 'ArrowLeft':
     case 'KeyA':
       if (!e.repeat) changerCouloir(-1);
@@ -1048,7 +1108,21 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+window.addEventListener('pointerdown', () => activerSon());
 ui.depart.addEventListener('pointerdown', () => demarrer());
+
+// Bouton son (coin de l'écran) ; la touche M fait la même chose
+const boutonSon = document.getElementById('boutonSon');
+function afficherBoutonSon(muet) {
+  boutonSon.textContent = muet ? '🔇' : '🔊';
+  boutonSon.setAttribute('aria-label', muet ? 'Activer le son' : 'Couper le son');
+}
+afficherBoutonSon(estMuet());
+boutonSon.addEventListener('click', () => {
+  activerSon();
+  afficherBoutonSon(basculerMuet());
+  boutonSon.blur(); // pour qu'Espace ne « reclique » pas dessus
+});
 ui.rejouer.addEventListener('click', () => {
   ui.rejouer.blur();
   if (partie.etat === 'fin') demarrer();
@@ -1072,6 +1146,7 @@ function mettreAJourJoueur(dt) {
       joueur.vy = 0;
       joueur.auSol = true;
       poussiereAtterrissage();
+      sons.atterrissage();
     }
   }
 
@@ -1220,4 +1295,4 @@ redimensionner();
 
 window.__jeuDemarre = true;
 // Accès pratique pour le débogage / les tests dans la console
-window.__jeu = { joueur, partie, objets, particules, pointsTrainee, ips, changerCouloir, sauter, lancerDash, demarrer, scoreActuel };
+window.__jeu = { joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, changerCouloir, sauter, lancerDash, demarrer, scoreActuel };

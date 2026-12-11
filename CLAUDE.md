@@ -12,6 +12,7 @@ Jeu de course sans fin en 3D, style anime, dans le navigateur.
   canevas des lignes de vitesse, flash, écrans de départ et de fin, message d'erreur.
 - `style.css` : plein écran, interface style manga (bulles, écrans, jauge, flash).
 - `jeu.js` : tout le jeu (scène, piste, héros, contrôles, boucle, redimensionnement).
+- `son.js` : effets sonores et musique, synthétisés avec la Web Audio API (aucun fichier audio).
 
 ## Lancer le jeu
 Le double-clic sur `index.html` ne marche pas : les navigateurs bloquent les modules ES
@@ -23,13 +24,21 @@ python3 -m http.server 8000
 # puis ouvrir http://localhost:8000
 ```
 
-## État actuel (étape 3)
+## État actuel (étape 4)
 - Piste à 3 couloirs faite de segments recyclés qui défilent vers la caméra (+z).
   Le héros reste en z = 0 et court vers -z, la caméra est derrière lui.
-- Héros original en cubes et sphères (cheveux orange en pointes, écharpe rouge),
+- Héros original en cubes et sphères (cheveux orange en pointes, écharpe rouge), en
+  maillot de bain : lycra de surf turquoise, short de bain orange à pois, tongs,
+  lunettes de natation sur le front ;
   animation de course (foulées plus rapides avec la vitesse), pose de saut, pose d'attente.
 - Contrôles : ← / → (ou A / D) pour changer de couloir (interpolation exponentielle),
-  Espace / ↑ (ou W) pour sauter (vitesse verticale + gravité), Maj pour le Dash.
+  Espace / ↑ (ou W) pour sauter (vitesse verticale + gravité), Maj pour le Dash,
+  M (ou le bouton 🔊 en bas à droite) pour couper le son.
+- Son (`son.js`) : le contexte audio est créé au premier geste du joueur (`activer()`,
+  appelé dans les gestionnaires de touche/clic). Effets : saut, atterrissage, couloir,
+  pièce (monte d'un ton à chaque pièce enchaînée), dash, dash prêt, départ, game over.
+  Musique en boucle (progression Fa – Sol – Mi m – La m, 150 BPM) planifiée à l'avance,
+  pendant la course seulement. Le choix « muet » est gardé (`animeRun.muet`).
 - Dash : vitesse × `DASH_MULTIPLICATEUR` pendant `DASH_DUREE` s, puis `DASH_RECHARGE` s
   de recharge (commence à la fin du dash). `partie.boost` (0 → 1, lissé) pilote la
   vitesse effective (`vitesseEffective()`), le champ de vision et la traînée arc-en-ciel.
@@ -62,4 +71,4 @@ python3 -m http.server 8000
 - `window.__jeu` expose l'état du joueur et de la partie pour le débogage dans la console.
 
 ## Pistes pour la suite
-Sons, contrôles tactiles (glisser), glissade sous des obstacles, autres bonus (aimant, bouclier), variations de décor.
+Contrôles tactiles (glisser), glissade sous des obstacles, autres bonus (aimant, bouclier), variations de décor.
