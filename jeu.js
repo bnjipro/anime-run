@@ -37,8 +37,7 @@ const DASH_RECHARGE = 10;           // secondes avant de pouvoir recommencer
 const DASH_MULTIPLICATEUR = 1.6;    // vitesse × 1,6 pendant le dash
 
 // Contrôles tactiles
-const SEUIL_GLISSE = 28;            // pixels à parcourir pour qu'un toucher devienne un glissé
-const PAUSE_GLISSE = 120;           // ms d'arrêt du doigt avant de pouvoir répéter le même sens
+const SEUIL_GLISSE = 28;            // pixels à parcourir pour déclencher une action (plus petit = plus sensible)
 
 // Effets visuels
 const SEUIL_LIGNES_VITESSE = 20;    // les lignes de vitesse apparaissent au-delà
@@ -1118,53 +1117,60 @@ window.addEventListener('pointerdown', () => activerSon());
 window.addEventListener('pointerup', () => activerSon()); // au doigt, c'est le relâchement qui autorise le son
 
 // Tactile : glisser ← / → = couloir, glisser ↑ ou toucher = sauter, glisser ↓ = Dash.
-// Le glissé agit dès que le doigt a assez bougé, et on peut enchaîner sans le lever.
+// Dès qu'un doigt s'éloigne de SEUIL_GLISSE pixels de son point de départ, on agit et sa
+// position devient le nouveau départ : on peut enchaîner les glissés sans lever le doigt.
+//
+// On utilise les événements « touch » et non « pointer » : sur iPhone, Safari peut annuler
+// ces derniers en plein glissé. preventDefault() (d'où passive: false) l'empêche de prendre
+// le geste pour un défilement, un zoom ou une sélection de texte.
 const gestes = new Map(); // un geste par doigt posé
-// En phase de capture : l'état est lu avant que ce même toucher ne lance la partie,
-// car le toucher de départ peut se prolonger en glissé, mais ne doit pas compter comme un saut.
-window.addEventListener('pointerdown', (e) => {
-  if (e.pointerType === 'mouse' || partie.etat === 'fin' || e.target === boutonSon) return;
-  gestes.set(e.pointerId, { x: e.clientX, y: e.clientY, temps: e.timeStamp, sens: null, aGlisse: partie.etat === 'accueil' });
-}, true);
+const ecouteTactile = { passive: false };
+const surBouton = (e) => e.target instanceof Element && e.target.closest('button') !== null;
 
-function suivreGeste(e) {
-  const geste = gestes.get(e.pointerId);
-  if (!geste) return;
-  const dx = e.clientX - geste.x;
-  const dy = e.clientY - geste.y;
-  const distance = Math.max(Math.abs(dx), Math.abs(dy));
-  const sens = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'gauche' : 'droite') : (dy < 0 ? 'haut' : 'bas');
-  const repartirDIci = () => Object.assign(geste, { x: e.clientX, y: e.clientY, temps: e.timeStamp });
-
-  // Le doigt poursuit le glissé qui vient d'agir : le point de départ le suit, pour qu'un
-  // long glissé ne compte qu'une fois. Après une courte pause, le même sens peut resservir.
-  if (sens === geste.sens) {
-    if (e.timeStamp - geste.temps < PAUSE_GLISSE) {
-      if (distance >= 4) repartirDIci();
-      return;
-    }
-    geste.sens = null;
+window.addEventListener('touchstart', (e) => {
+  if (surBouton(e)) return; // laisse le navigateur produire le clic
+  if (e.cancelable) e.preventDefault();
+  // Le toucher qui lance la partie peut se prolonger en glissé, mais n'est pas un saut
+  const depart = partie.etat === 'accueil';
+  if (depart) demarrer();
+  if (partie.etat !== 'course') return;
+  for (const doigt of e.changedTouches) {
+    gestes.set(doigt.identifier, { x: doigt.clientX, y: doigt.clientY, aGlisse: depart });
   }
-  if (distance < SEUIL_GLISSE) return;
+}, ecouteTactile);
 
-  if (sens === 'gauche') changerCouloir(-1);
-  else if (sens === 'droite') changerCouloir(1);
-  else if (sens === 'haut') sauter();
-  else lancerDash();
-  geste.sens = sens;
-  geste.aGlisse = true;
-  repartirDIci(); // l'action suivante se mesure depuis la position actuelle du doigt
-}
-window.addEventListener('pointermove', suivreGeste);
-window.addEventListener('pointerup', (e) => {
-  suivreGeste(e);
-  const geste = gestes.get(e.pointerId);
-  gestes.delete(e.pointerId);
-  if (geste && !geste.aGlisse) sauter(); // simple toucher
+window.addEventListener('touchmove', (e) => {
+  if (surBouton(e)) return;
+  if (e.cancelable) e.preventDefault();
+  for (const doigt of e.changedTouches) {
+    const geste = gestes.get(doigt.identifier);
+    if (!geste) continue;
+    const dx = doigt.clientX - geste.x;
+    const dy = doigt.clientY - geste.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < SEUIL_GLISSE) continue;
+    if (Math.abs(dx) > Math.abs(dy)) changerCouloir(Math.sign(dx));
+    else if (dy < 0) sauter();
+    else lancerDash();
+    Object.assign(geste, { x: doigt.clientX, y: doigt.clientY, aGlisse: true });
+  }
+}, ecouteTactile);
+
+window.addEventListener('touchend', (e) => {
+  activerSon();
+  for (const doigt of e.changedTouches) {
+    const geste = gestes.get(doigt.identifier);
+    gestes.delete(doigt.identifier);
+    if (geste && !geste.aGlisse) sauter(); // simple toucher
+  }
 });
-window.addEventListener('pointercancel', (e) => gestes.delete(e.pointerId));
+window.addEventListener('touchcancel', (e) => {
+  for (const doigt of e.changedTouches) gestes.delete(doigt.identifier);
+});
 
-ui.depart.addEventListener('pointerdown', () => demarrer());
+// Au doigt, c'est « touchstart » ci-dessus qui lance la partie
+ui.depart.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'touch') demarrer();
+});
 
 // Bouton son (coin de l'écran) ; la touche M fait la même chose
 const boutonSon = document.getElementById('boutonSon');
