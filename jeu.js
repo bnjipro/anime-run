@@ -38,6 +38,7 @@ const DASH_MULTIPLICATEUR = 1.6;    // vitesse × 1,6 pendant le dash
 
 // Contrôles tactiles
 const SEUIL_GLISSE = 28;            // pixels à parcourir pour qu'un toucher devienne un glissé
+const PAUSE_GLISSE = 120;           // ms d'arrêt du doigt avant de pouvoir répéter le même sens
 
 // Effets visuels
 const SEUIL_LIGNES_VITESSE = 20;    // les lignes de vitesse apparaissent au-delà
@@ -1117,30 +1118,49 @@ window.addEventListener('pointerdown', () => activerSon());
 window.addEventListener('pointerup', () => activerSon()); // au doigt, c'est le relâchement qui autorise le son
 
 // Tactile : glisser ← / → = couloir, glisser ↑ ou toucher = sauter, glisser ↓ = Dash.
-// Le glissé agit dès que le doigt a assez bougé, sans attendre qu'il se lève.
+// Le glissé agit dès que le doigt a assez bougé, et on peut enchaîner sans le lever.
 const gestes = new Map(); // un geste par doigt posé
 // En phase de capture : l'état est lu avant que ce même toucher ne lance la partie,
-// sinon le toucher de départ compterait aussi comme un saut.
+// car le toucher de départ peut se prolonger en glissé, mais ne doit pas compter comme un saut.
 window.addEventListener('pointerdown', (e) => {
-  if (e.pointerType === 'mouse' || partie.etat !== 'course' || e.target === boutonSon) return;
-  gestes.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (e.pointerType === 'mouse' || partie.etat === 'fin' || e.target === boutonSon) return;
+  gestes.set(e.pointerId, { x: e.clientX, y: e.clientY, temps: e.timeStamp, sens: null, aGlisse: partie.etat === 'accueil' });
 }, true);
 
 function suivreGeste(e) {
   const geste = gestes.get(e.pointerId);
-  if (!geste) return false;
+  if (!geste) return;
   const dx = e.clientX - geste.x;
   const dy = e.clientY - geste.y;
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < SEUIL_GLISSE) return false;
-  gestes.delete(e.pointerId); // une seule action par glissé
-  if (Math.abs(dx) > Math.abs(dy)) changerCouloir(Math.sign(dx));
-  else if (dy < 0) sauter();
+  const distance = Math.max(Math.abs(dx), Math.abs(dy));
+  const sens = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'gauche' : 'droite') : (dy < 0 ? 'haut' : 'bas');
+  const repartirDIci = () => Object.assign(geste, { x: e.clientX, y: e.clientY, temps: e.timeStamp });
+
+  // Le doigt poursuit le glissé qui vient d'agir : le point de départ le suit, pour qu'un
+  // long glissé ne compte qu'une fois. Après une courte pause, le même sens peut resservir.
+  if (sens === geste.sens) {
+    if (e.timeStamp - geste.temps < PAUSE_GLISSE) {
+      if (distance >= 4) repartirDIci();
+      return;
+    }
+    geste.sens = null;
+  }
+  if (distance < SEUIL_GLISSE) return;
+
+  if (sens === 'gauche') changerCouloir(-1);
+  else if (sens === 'droite') changerCouloir(1);
+  else if (sens === 'haut') sauter();
   else lancerDash();
-  return true;
+  geste.sens = sens;
+  geste.aGlisse = true;
+  repartirDIci(); // l'action suivante se mesure depuis la position actuelle du doigt
 }
 window.addEventListener('pointermove', suivreGeste);
 window.addEventListener('pointerup', (e) => {
-  if (!suivreGeste(e) && gestes.delete(e.pointerId)) sauter(); // simple toucher
+  suivreGeste(e);
+  const geste = gestes.get(e.pointerId);
+  gestes.delete(e.pointerId);
+  if (geste && !geste.aGlisse) sauter(); // simple toucher
 });
 window.addEventListener('pointercancel', (e) => gestes.delete(e.pointerId));
 

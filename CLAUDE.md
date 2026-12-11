@@ -36,8 +36,10 @@ python3 -m http.server 8000
   Espace / ↑ (ou W) pour sauter (vitesse verticale + gravité), Maj pour le Dash,
   M (ou le bouton 🔊 en bas à droite) pour couper le son.
 - Tactile (doigt ou stylet, pas la souris) : glisser ← / → = couloir, glisser ↑ ou toucher =
-  sauter, glisser ↓ = Dash. Un glissé agit dès `SEUIL_GLISSE` pixels, une action par glissé
-  (`gestes`, `suivreGeste`). Les textes d'aide changent selon l'appareil (classes CSS
+  sauter, glisser ↓ = Dash. Un glissé agit dès `SEUIL_GLISSE` pixels (`gestes`, `suivreGeste`).
+  On peut enchaîner sans lever le doigt : après chaque action, le point de départ devient la
+  position du doigt. Il le suit tant que le mouvement continue dans le même sens (un long
+  glissé = une action) ; répéter le même sens demande une pause de `PAUSE_GLISSE` ms. Les textes d'aide changent selon l'appareil (classes CSS
   `clavier` / `tactile`).
 - Son (`son.js`) : le contexte audio est créé en veille au chargement (`preparer()` : son
   ouverture bloque ~0,1 s) puis réveillé au premier geste du joueur (`activer()`, appelé
