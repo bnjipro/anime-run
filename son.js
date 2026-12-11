@@ -2,7 +2,8 @@
 // (aucun fichier audio à charger).
 //
 // Les navigateurs n'autorisent le son qu'après une action du joueur :
-// appeler activer() dans un gestionnaire de touche ou de clic.
+// appeler activer() dans un gestionnaire de touche ou de clic. preparer() crée le
+// contexte (en veille) dès le chargement, car son ouverture bloque la page ~0,1 s.
 
 // ---------------------------------------------------------------------------
 // Réglages
@@ -14,7 +15,7 @@ const TEMPO = 150;                       // battements par minute
 const CLE_MUET = 'animeRun.muet';
 
 // ---------------------------------------------------------------------------
-// Contexte audio et bus de mixage (créés au premier geste du joueur)
+// Contexte audio et bus de mixage (créés au chargement, réveillés au premier geste)
 // ---------------------------------------------------------------------------
 let ctx = null;
 let general = null;
@@ -31,29 +32,33 @@ function lireMuet() {
   }
 }
 
-export function activer() {
-  if (!ctx) {
-    const Contexte = window.AudioContext || window.webkitAudioContext;
-    if (!Contexte) return; // navigateur sans Web Audio : le jeu reste muet
-    ctx = new Contexte();
-    general = ctx.createGain();
-    general.gain.value = muet ? 0 : VOLUME_GENERAL;
-    // Un compresseur léger évite la saturation quand plusieurs sons se superposent
-    const compresseur = ctx.createDynamicsCompressor();
-    compresseur.threshold.value = -12;
-    general.connect(compresseur).connect(ctx.destination);
-    busEffets = ctx.createGain();
-    busEffets.gain.value = VOLUME_EFFETS;
-    busEffets.connect(general);
-    busMusique = ctx.createGain();
-    busMusique.gain.value = 0;
-    busMusique.connect(general);
+export function preparer() {
+  if (ctx) return;
+  const Contexte = window.AudioContext || window.webkitAudioContext;
+  if (!Contexte) return; // navigateur sans Web Audio : le jeu reste muet
+  ctx = new Contexte();
+  general = ctx.createGain();
+  general.gain.value = muet ? 0 : VOLUME_GENERAL;
+  // Un compresseur léger évite la saturation quand plusieurs sons se superposent
+  const compresseur = ctx.createDynamicsCompressor();
+  compresseur.threshold.value = -12;
+  general.connect(compresseur).connect(ctx.destination);
+  busEffets = ctx.createGain();
+  busEffets.gain.value = VOLUME_EFFETS;
+  busEffets.connect(general);
+  busMusique = ctx.createGain();
+  busMusique.gain.value = 0;
+  busMusique.connect(general);
 
-    // Une seconde de bruit blanc, réutilisée pour les souffles et percussions
-    bruitBlanc = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-    const donnees = bruitBlanc.getChannelData(0);
-    for (let i = 0; i < donnees.length; i++) donnees[i] = Math.random() * 2 - 1;
-  }
+  // Une seconde de bruit blanc, réutilisée pour les souffles et percussions
+  bruitBlanc = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const donnees = bruitBlanc.getChannelData(0);
+  for (let i = 0; i < donnees.length; i++) donnees[i] = Math.random() * 2 - 1;
+}
+
+export function activer() {
+  preparer();
+  if (!ctx) return;
   if (ctx.state === 'suspended') ctx.resume();
 }
 

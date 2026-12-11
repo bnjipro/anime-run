@@ -34,8 +34,9 @@ python3 -m http.server 8000
 - Contrôles : ← / → (ou A / D) pour changer de couloir (interpolation exponentielle),
   Espace / ↑ (ou W) pour sauter (vitesse verticale + gravité), Maj pour le Dash,
   M (ou le bouton 🔊 en bas à droite) pour couper le son.
-- Son (`son.js`) : le contexte audio est créé au premier geste du joueur (`activer()`,
-  appelé dans les gestionnaires de touche/clic). Effets : saut, atterrissage, couloir,
+- Son (`son.js`) : le contexte audio est créé en veille au chargement (`preparer()` : son
+  ouverture bloque ~0,1 s) puis réveillé au premier geste du joueur (`activer()`, appelé
+  dans les gestionnaires de touche/clic). Effets : saut, atterrissage, couloir,
   pièce (monte d'un ton à chaque pièce enchaînée), dash, dash prêt, départ, game over.
   Musique en boucle (progression Fa – Sol – Mi m – La m, 150 BPM) planifiée à l'avance,
   pendant la course seulement. Le choix « muet » est gardé (`animeRun.muet`).
@@ -50,6 +51,7 @@ python3 -m http.server 8000
   `SEUIL_LIGNES_VITESSE` ou pendant le dash), flash blanc CSS + tremblement au Game Over.
 - Tout ce qui dépend du temps est en secondes (pas en images) : la traînée dépose un
   point toutes les `INTERVALLE_TRAINEE` s. `__jeu.ips` donne les images par seconde.
+- Les shaders sont compilés au chargement (`rendu.compile`) : pas d'à-coup au premier dash.
 - États de partie (`partie.etat`) : `accueil` (écran « Appuie sur Espace pour courir »,
   clic/tap aussi) → `course` → `fin` (Game Over, bouton « Rejouer » ou Entrée).
 - Obstacles générés par rangées (`genererRangee`) : barrières basses (à sauter) et blocs

@@ -1,6 +1,6 @@
 // Anime Run — étape 4 : maillot de bain + sons et musique (voir son.js).
 import * as THREE from 'three';
-import { activer as activerSon, basculerMuet, estMuet, sons, musique } from './son.js';
+import { preparer as preparerSon, activer as activerSon, basculerMuet, estMuet, sons, musique } from './son.js';
 
 // ---------------------------------------------------------------------------
 // Réglages
@@ -40,6 +40,7 @@ const DASH_MULTIPLICATEUR = 1.6;    // vitesse × 1,6 pendant le dash
 const SEUIL_LIGNES_VITESSE = 20;    // les lignes de vitesse apparaissent au-delà
 const NB_PETALES = 160;             // pétales de cerisier qui tombent
 const NB_NUAGES = 9;
+const HAUTEUR_SOLEIL = 34;
 
 // Boîte de collision du héros (volontairement un peu plus petite que le dessin)
 const HEROS_DEMI_LARGEUR = 0.35;
@@ -194,17 +195,18 @@ const ciel = new THREE.Mesh(
 ciel.renderOrder = -1;
 decorLointain.add(ciel);
 
-// Soleil couchant + halo, à moitié caché par les montagnes
+// Soleil couchant + halo : assez haut pour toujours dépasser des montagnes,
+// dont les pics (tirés au hasard) montent jusqu'à 46
 const disqueSoleil = new THREE.Mesh(
   new THREE.CircleGeometry(16, 48),
   new THREE.MeshBasicMaterial({ color: COULEURS.soleil, fog: false }),
 );
-disqueSoleil.position.set(30, 12, -172);
+disqueSoleil.position.set(30, HAUTEUR_SOLEIL, -172);
 const haloSoleil = new THREE.Mesh(
   new THREE.CircleGeometry(26, 48),
   new THREE.MeshBasicMaterial({ color: COULEURS.soleil, transparent: true, opacity: 0.3, fog: false, depthWrite: false }),
 );
-haloSoleil.position.set(30, 12, -173);
+haloSoleil.position.set(30, HAUTEUR_SOLEIL, -173);
 decorLointain.add(haloSoleil, disqueSoleil);
 
 // Montagnes : silhouettes plates en aplats, deux copies côte à côte pour boucler
@@ -1171,10 +1173,11 @@ function mettreAJourJoueur(dt) {
     corps.position.y = Math.abs(Math.cos(t)) * 0.12;
   } else {
     // Pose de saut : jambes repliées, bras en l'air
-    jambeG.rotation.x = THREE.MathUtils.lerp(jambeG.rotation.x, -0.9, 0.2);
-    jambeD.rotation.x = THREE.MathUtils.lerp(jambeD.rotation.x, 0.4, 0.2);
-    brasG.rotation.x = THREE.MathUtils.lerp(brasG.rotation.x, -2.6, 0.2);
-    brasD.rotation.x = THREE.MathUtils.lerp(brasD.rotation.x, -2.6, 0.2);
+    const k = 1 - Math.exp(-13.4 * dt); // même allure quel que soit le nombre d'images/s
+    jambeG.rotation.x = THREE.MathUtils.lerp(jambeG.rotation.x, -0.9, k);
+    jambeD.rotation.x = THREE.MathUtils.lerp(jambeD.rotation.x, 0.4, k);
+    brasG.rotation.x = THREE.MathUtils.lerp(brasG.rotation.x, -2.6, k);
+    brasD.rotation.x = THREE.MathUtils.lerp(brasD.rotation.x, -2.6, k);
     corps.position.y = 0;
   }
   // Inclinaison dans les virages + légère penche en avant
@@ -1271,7 +1274,6 @@ function boucle() {
   rendu.render(scene, camera);
   mesurerImages(dt);
 }
-rendu.setAnimationLoop(boucle);
 
 // ---------------------------------------------------------------------------
 // Adaptation à la taille de la fenêtre
@@ -1292,6 +1294,12 @@ function redimensionner() {
 }
 window.addEventListener('resize', redimensionner);
 redimensionner();
+
+// Tout ce qui est lent est fait pendant le chargement, pour éviter les à-coups en jeu :
+// shaders (y compris ceux de la traînée, encore invisible) et ouverture de la sortie audio.
+rendu.compile(scene, camera);
+preparerSon();
+rendu.setAnimationLoop(boucle);
 
 window.__jeuDemarre = true;
 // Accès pratique pour le débogage / les tests dans la console
