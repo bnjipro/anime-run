@@ -12,6 +12,7 @@ Jeu de course sans fin en 3D, style anime, dans le navigateur.
   canevas des lignes de vitesse, flash, écrans de départ et de fin, message d'erreur.
 - `style.css` : plein écran, interface style manga (bulles, écrans, jauge, flash).
 - `jeu.js` : tout le jeu (scène, piste, héros, contrôles, boucle, redimensionnement).
+- `favicon.svg`, `apple-touch-icon.png` (le même en 180 × 180) : icônes du site.
 - `son.js` : effets sonores et musique, synthétisés avec la Web Audio API (aucun fichier audio).
 
 ## Lancer le jeu
@@ -34,6 +35,10 @@ python3 -m http.server 8000
 - Contrôles : ← / → (ou A / D) pour changer de couloir (interpolation exponentielle),
   Espace / ↑ (ou W) pour sauter (vitesse verticale + gravité), Maj pour le Dash,
   M (ou le bouton 🔊 en bas à droite) pour couper le son.
+- Tactile (doigt ou stylet, pas la souris) : glisser ← / → = couloir, glisser ↑ ou toucher =
+  sauter, glisser ↓ = Dash. Un glissé agit dès `SEUIL_GLISSE` pixels, une action par glissé
+  (`gestes`, `suivreGeste`). Les textes d'aide changent selon l'appareil (classes CSS
+  `clavier` / `tactile`).
 - Son (`son.js`) : le contexte audio est créé en veille au chargement (`preparer()` : son
   ouverture bloque ~0,1 s) puis réveillé au premier geste du joueur (`activer()`, appelé
   dans les gestionnaires de touche/clic). Effets : saut, atterrissage, couloir,
@@ -73,4 +78,4 @@ python3 -m http.server 8000
 - `window.__jeu` expose l'état du joueur et de la partie pour le débogage dans la console.
 
 ## Pistes pour la suite
-Contrôles tactiles (glisser), glissade sous des obstacles, autres bonus (aimant, bouclier), variations de décor.
+Glissade sous des obstacles, autres bonus (aimant, bouclier), variations de décor.

@@ -12,6 +12,13 @@ body {
   background: #ff9a8a;
   font-family: "Bangers", "Trebuchet MS", "Segoe UI", sans-serif;
   letter-spacing: 0.04em;
+  /* Tactile : les glissés pilotent le héros, pas la page (ni défilement, ni zoom, ni sélection) */
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 canvas {
@@ -49,6 +56,28 @@ canvas {
 
 [hidden] {
   display: none !important;
+}
+
+/* Textes d'aide : clavier par défaut, tactile sur téléphone et tablette */
+.tactile {
+  display: none !important;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .tactile:not([hidden]) {
+    display: revert !important;
+  }
+
+  #aideTactile {
+    display: flex !important;
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 0 12px;
+  }
+
+  .clavier {
+    display: none !important;
+  }
 }
 
 /* --- Score pendant la course --- */
@@ -277,14 +306,16 @@ canvas {
   font-size: 17px;
 }
 
-#aide {
+#aide,
+#aideTactile {
   display: flex;
   gap: 12px;
   pointer-events: none;
   user-select: none;
 }
 
-#aide span {
+#aide span,
+#aideTactile span {
   padding: 6px 14px;
   border: 3px solid #1b1b2f;
   border-radius: 999px;

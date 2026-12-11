@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Tête du héros (cheveux orange, écharpe rouge) devant le soleil couchant -->
+  <defs>
+    <linearGradient id="ciel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3d2f7f"/>
+      <stop offset=".5" stop-color="#ff7fae"/>
+      <stop offset="1" stop-color="#ffb86b"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#ciel)"/>
+  <circle cx="32" cy="33" r="25" fill="#fff0b8"/>
+  <g stroke="#1b1b2f" stroke-width="3" stroke-linejoin="round">
+    <path d="M15 64V56Q32 46 49 56V64Z" fill="#ff2d55"/>
+    <circle cx="32" cy="37" r="16" fill="#ffd7b5"/>
+    <path d="M14 38 9 25 18 25 17 12 27 17 33 6 39 17 49 12 47 25 56 25 50 38Q46 29 38 29L33 34 29 29Q19 29 14 38Z" fill="#ff7a1a"/>
+  </g>
+  <ellipse cx="26" cy="41" rx="2.6" ry="4" fill="#1b1b2f"/>
+  <ellipse cx="38" cy="41" rx="2.6" ry="4" fill="#1b1b2f"/>
+</svg>

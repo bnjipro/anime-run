@@ -59,7 +59,7 @@ export function preparer() {
 export function activer() {
   preparer();
   if (!ctx) return;
-  if (ctx.state === 'suspended') ctx.resume();
+  if (ctx.state !== 'running') ctx.resume(); // « suspended », ou « interrupted » sur iPhone
 }
 
 export function basculerMuet() {

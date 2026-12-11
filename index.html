@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Anime Run</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <!-- Police style manga (Google Fonts) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -30,7 +32,7 @@
     <div class="bulle dash pret" id="dash">
       <span class="dash-nom">Dash</span>
       <span class="jauge"><span id="jaugeDash"></span></span>
-      <kbd>Maj</kbd>
+      <kbd class="clavier">Maj</kbd><kbd class="tactile">↓</kbd>
     </div>
   </div>
 
@@ -40,12 +42,17 @@
   <!-- Écran de départ -->
   <div id="ecranDepart" class="ecran">
     <h1>Anime Run</h1>
-    <p class="clignote">Appuie sur Espace pour courir</p>
-    <div id="aide">
+    <p class="clignote"><span class="clavier">Appuie sur Espace pour courir</span><span class="tactile">Touche l'écran pour courir</span></p>
+    <div id="aide" class="clavier">
       <span>← → changer de couloir</span>
       <span>Espace / ↑ sauter</span>
       <span>Maj dash</span>
       <span>M son</span>
+    </div>
+    <div id="aideTactile" class="tactile">
+      <span>Glisse ← → changer de couloir</span>
+      <span>Touche ou glisse ↑ sauter</span>
+      <span>Glisse ↓ dash</span>
     </div>
   </div>
 
@@ -57,7 +64,7 @@
       <p>Score <b id="scoreFin">0</b></p>
       <p>Meilleur <b id="meilleurFin">0</b></p>
       <button id="rejouer" type="button">Rejouer</button>
-      <small>ou appuie sur Entrée</small>
+      <small class="clavier">ou appuie sur Entrée</small>
     </div>
   </div>
 

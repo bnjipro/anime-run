@@ -36,6 +36,9 @@ const DASH_DUREE = 2;               // secondes d'accélération
 const DASH_RECHARGE = 10;           // secondes avant de pouvoir recommencer
 const DASH_MULTIPLICATEUR = 1.6;    // vitesse × 1,6 pendant le dash
 
+// Contrôles tactiles
+const SEUIL_GLISSE = 28;            // pixels à parcourir pour qu'un toucher devienne un glissé
+
 // Effets visuels
 const SEUIL_LIGNES_VITESSE = 20;    // les lignes de vitesse apparaissent au-delà
 const NB_PETALES = 160;             // pétales de cerisier qui tombent
@@ -1111,6 +1114,36 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('pointerdown', () => activerSon());
+window.addEventListener('pointerup', () => activerSon()); // au doigt, c'est le relâchement qui autorise le son
+
+// Tactile : glisser ← / → = couloir, glisser ↑ ou toucher = sauter, glisser ↓ = Dash.
+// Le glissé agit dès que le doigt a assez bougé, sans attendre qu'il se lève.
+const gestes = new Map(); // un geste par doigt posé
+// En phase de capture : l'état est lu avant que ce même toucher ne lance la partie,
+// sinon le toucher de départ compterait aussi comme un saut.
+window.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' || partie.etat !== 'course' || e.target === boutonSon) return;
+  gestes.set(e.pointerId, { x: e.clientX, y: e.clientY });
+}, true);
+
+function suivreGeste(e) {
+  const geste = gestes.get(e.pointerId);
+  if (!geste) return false;
+  const dx = e.clientX - geste.x;
+  const dy = e.clientY - geste.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < SEUIL_GLISSE) return false;
+  gestes.delete(e.pointerId); // une seule action par glissé
+  if (Math.abs(dx) > Math.abs(dy)) changerCouloir(Math.sign(dx));
+  else if (dy < 0) sauter();
+  else lancerDash();
+  return true;
+}
+window.addEventListener('pointermove', suivreGeste);
+window.addEventListener('pointerup', (e) => {
+  if (!suivreGeste(e) && gestes.delete(e.pointerId)) sauter(); // simple toucher
+});
+window.addEventListener('pointercancel', (e) => gestes.delete(e.pointerId));
+
 ui.depart.addEventListener('pointerdown', () => demarrer());
 
 // Bouton son (coin de l'écran) ; la touche M fait la même chose
