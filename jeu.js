@@ -1,16 +1,39 @@
-// Anime Run — étape 1 : piste infinie à 3 couloirs + héros qui change de couloir et saute.
+// Anime Run — étape 2 : obstacles, pièces, score, accélération, écrans de départ et de game over.
 import * as THREE from 'three';
 
 // ---------------------------------------------------------------------------
 // Réglages
 // ---------------------------------------------------------------------------
 const LARGEUR_COULOIR = 2.2;        // distance entre deux couloirs
-const VITESSE_PISTE = 14;           // unités par seconde
+const VITESSE_DEPART = 14;          // unités par seconde au début d'une partie
+const VITESSE_MAX = 34;             // vitesse plafond
+const ACCELERATION = 0.3;           // gain de vitesse par seconde
 const LONGUEUR_SEGMENT = 10;        // longueur d'un morceau de piste
 const NB_SEGMENTS = 14;             // morceaux recyclés en boucle
 const VITESSE_LATERALE = 12;        // réactivité du changement de couloir
 const FORCE_SAUT = 9.5;
 const GRAVITE = 28;
+
+// Obstacles et pièces
+const Z_APPARITION = -110;          // où naissent les rangées (caché dans la brume)
+const Z_PREMIERE_RANGEE = -45;      // laisse un moment de calme au départ
+const ESPACEMENT_MIN = 12;          // distance minimale entre deux rangées (unités)
+const ESPACEMENT_TEMPS = [0.75, 1.3]; // écart entre rangées, en secondes de course (s'adapte à la vitesse)
+const PROBA_BARRIERE = 0.35;        // pour chaque couloir non garanti libre
+const PROBA_BLOC = 0.35;
+const PROBA_PIECES = 0.6;           // chance qu'une rangée soit accompagnée de pièces
+const HAUTEUR_BARRIERE = 0.75;      // à sauter (le saut monte à ~1,6)
+const HAUTEUR_BLOC = 2.8;           // trop haut pour être sauté
+
+// Score
+const POINTS_PAR_UNITE = 1;         // le score monte avec la distance parcourue
+const POINTS_PAR_PIECE = 10;        // bonus par pièce ramassée
+const CLE_MEILLEUR_SCORE = 'animeRun.meilleurScore';
+
+// Boîte de collision du héros (volontairement un peu plus petite que le dessin)
+const HEROS_DEMI_LARGEUR = 0.35;
+const HEROS_HAUTEUR = 2.4;
+const HEROS_DEMI_PROFONDEUR = 0.25;
 
 const COULEURS = {
   ciel: 0x7fd8ff,
@@ -24,6 +47,12 @@ const COULEURS = {
   feuillage: 0x2fc27a,
   fleur: 0xffe14f,
   contour: 0x1b1b2f,
+  piece: 0xffc83d,
+  barriere: 0xff3b3b,
+  barriereRaye: 0xffffff,
+  poteau: 0x3d3d5c,
+  bloc: 0x8a5cff,
+  blocBande: 0xffe14f,
 };
 
 // ---------------------------------------------------------------------------
@@ -175,10 +204,10 @@ for (let i = 0; i < NB_SEGMENTS; i++) {
   segments.push(seg);
 }
 
-function avancerPiste(dt) {
+function avancerPiste(dz) {
   const limite = camera.position.z + LONGUEUR_SEGMENT; // segment entièrement derrière la caméra
   for (const seg of segments) {
-    seg.position.z += VITESSE_PISTE * dt;
+    seg.position.z += dz;
     if (seg.position.z - LONGUEUR_SEGMENT / 2 > limite) {
       // On le renvoie tout au bout de la piste
       seg.position.z -= NB_SEGMENTS * LONGUEUR_SEGMENT;
@@ -278,6 +307,242 @@ ombreSol.position.y = 0.02;
 scene.add(ombreSol);
 
 // ---------------------------------------------------------------------------
+// Obstacles et pièces (réserve d'objets réutilisés pour éviter de recréer des meshes)
+// ---------------------------------------------------------------------------
+const geoPiece = new THREE.CylinderGeometry(0.42, 0.42, 0.12, 24);
+geoPiece.rotateX(Math.PI / 2); // la face de la pièce regarde la caméra
+const materiauPiece = new THREE.MeshToonMaterial({
+  color: COULEURS.piece,
+  emissive: 0x5a3c00,
+  gradientMap: degradeToon,
+});
+
+function fabriquer(type) {
+  if (type === 'piece') {
+    const m = new THREE.Mesh(geoPiece, materiauPiece);
+    m.castShadow = true;
+    avecContour(m, 0.04);
+    m.userData = { type, demiX: 0.45, demiZ: 0.45 };
+    return m;
+  }
+
+  const g = new THREE.Group();
+  const larg = LARGEUR_COULOIR * 0.82;
+  if (type === 'barriere') {
+    // Haie basse : deux poteaux + une barre rayée rouge et blanc
+    for (const cote of [-1, 1]) {
+      const poteau = bloc(0.16, HAUTEUR_BARRIERE, 0.16, COULEURS.poteau);
+      poteau.position.set(cote * (larg / 2 - 0.08), HAUTEUR_BARRIERE / 2, 0);
+      g.add(poteau);
+    }
+    const barre = bloc(larg, 0.32, 0.22, COULEURS.barriere);
+    barre.position.y = HAUTEUR_BARRIERE - 0.16;
+    g.add(barre);
+    for (const x of [-0.45, 0.45]) {
+      const raye = bloc(0.32, 0.33, 0.23, COULEURS.barriereRaye, false);
+      raye.position.set(x * larg * 0.6, HAUTEUR_BARRIERE - 0.16, 0);
+      g.add(raye);
+    }
+    g.userData = { type, demiX: larg / 2, hauteur: HAUTEUR_BARRIERE, demiZ: 0.15 };
+  } else {
+    // Bloc haut : grosse caisse violette avec une bande jaune
+    const caisse = bloc(larg, HAUTEUR_BLOC, 1.0, COULEURS.bloc);
+    caisse.position.y = HAUTEUR_BLOC / 2;
+    g.add(caisse);
+    const bande = bloc(larg + 0.02, 0.3, 1.02, COULEURS.blocBande, false);
+    bande.position.y = HAUTEUR_BLOC - 0.6;
+    g.add(bande);
+    g.userData = { type, demiX: larg / 2, hauteur: HAUTEUR_BLOC, demiZ: 0.5 };
+  }
+  return g;
+}
+
+const reserve = { piece: [], barriere: [], bloc: [] };
+const objets = []; // obstacles et pièces actuellement sur la piste
+
+function placer(type, couloir, z, y = 0) {
+  const obj = reserve[type].pop() || fabriquer(type);
+  obj.position.set(couloir * LARGEUR_COULOIR, y, z);
+  obj.visible = true;
+  scene.add(obj);
+  objets.push(obj);
+  return obj;
+}
+
+function retirer(index) {
+  const obj = objets[index];
+  scene.remove(obj);
+  reserve[obj.userData.type].push(obj);
+  objets.splice(index, 1);
+}
+
+function viderPiste() {
+  for (let i = objets.length - 1; i >= 0; i--) retirer(i);
+}
+
+const hasard = (a, b) => a + Math.random() * (b - a);
+const auHasard = (liste) => liste[Math.floor(Math.random() * liste.length)];
+
+// Une rangée = ce qu'on trouve dans les 3 couloirs à une même profondeur.
+// Un couloir est toujours laissé entièrement libre : jamais 3 couloirs bloqués.
+function genererRangee(z) {
+  const libre = auHasard([-1, 0, 1]);
+  const contenu = {};
+  for (const c of [-1, 0, 1]) {
+    if (c === libre) { contenu[c] = null; continue; }
+    const r = Math.random();
+    contenu[c] = r < PROBA_BARRIERE ? 'barriere' : r < PROBA_BARRIERE + PROBA_BLOC ? 'bloc' : null;
+  }
+  // Au moins un obstacle par rangée
+  if (!contenu[-1] && !contenu[0] && !contenu[1]) {
+    contenu[auHasard([-1, 0, 1].filter((c) => c !== libre))] = 'barriere';
+  }
+  for (const c of [-1, 0, 1]) if (contenu[c]) placer(contenu[c], c, z);
+
+  if (Math.random() < PROBA_PIECES) {
+    const couloir = auHasard([-1, 0, 1].filter((c) => contenu[c] !== 'bloc'));
+    if (contenu[couloir] === 'barriere') {
+      // Arc de pièces au-dessus de la barrière : on les attrape en sautant
+      for (let k = -2; k <= 2; k++) {
+        placer('piece', couloir, z + k * 1.8, 0.9 + 1.1 * Math.cos((k / 2) * (Math.PI / 2)));
+      }
+    } else {
+      // Ligne de pièces juste avant la rangée
+      for (let k = 1; k <= 4; k++) placer('piece', couloir, z + k * 2, 0.9);
+    }
+  }
+}
+
+let zDerniereRangee = 0;
+let prochainEspacement = 0;
+
+function genererSiBesoin() {
+  while (zDerniereRangee - prochainEspacement >= Z_APPARITION) {
+    zDerniereRangee -= prochainEspacement;
+    genererRangee(zDerniereRangee);
+    prochainEspacement = Math.max(ESPACEMENT_MIN, partie.vitesse * hasard(...ESPACEMENT_TEMPS));
+  }
+}
+
+function avancerObjets(dz, dt) {
+  zDerniereRangee += dz;
+  for (let i = objets.length - 1; i >= 0; i--) {
+    const obj = objets[i];
+    obj.position.z += dz;
+    if (obj.userData.type === 'piece') obj.rotation.y += dt * 5;
+    if (obj.position.z - obj.userData.demiZ > camera.position.z + 1) retirer(i);
+  }
+}
+
+// Collision « balayée » : on teste toute la distance parcourue pendant l'image,
+// pour ne jamais traverser une barrière fine quand on va vite.
+function verifierCollisions(dz) {
+  for (let i = objets.length - 1; i >= 0; i--) {
+    const obj = objets[i];
+    const d = obj.userData;
+    const z = obj.position.z;
+    if (z + d.demiZ < -HEROS_DEMI_PROFONDEUR || z - dz - d.demiZ > HEROS_DEMI_PROFONDEUR) continue;
+    if (Math.abs(obj.position.x - joueur.x) > d.demiX + HEROS_DEMI_LARGEUR) continue;
+
+    if (d.type === 'piece') {
+      const y = obj.position.y;
+      if (y > joueur.y - 0.4 && y < joueur.y + HEROS_HAUTEUR + 0.2) {
+        retirer(i);
+        partie.pieces++;
+      }
+    } else if (joueur.y < d.hauteur) {
+      perdre();
+      return;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Partie : états (accueil → course → fin), score et meilleur score
+// ---------------------------------------------------------------------------
+const ui = {
+  hud: document.getElementById('hud'),
+  score: document.getElementById('score'),
+  pieces: document.getElementById('pieces'),
+  depart: document.getElementById('ecranDepart'),
+  fin: document.getElementById('ecranFin'),
+  scoreFin: document.getElementById('scoreFin'),
+  meilleurFin: document.getElementById('meilleurFin'),
+  record: document.getElementById('nouveauRecord'),
+  rejouer: document.getElementById('rejouer'),
+};
+
+const partie = {
+  etat: 'accueil', // 'accueil' | 'course' | 'fin'
+  vitesse: VITESSE_DEPART,
+  distance: 0,
+  pieces: 0,
+  secousse: 0,
+};
+
+function scoreActuel() {
+  return Math.floor(partie.distance * POINTS_PAR_UNITE) + partie.pieces * POINTS_PAR_PIECE;
+}
+
+function lireMeilleurScore() {
+  try {
+    return Number(localStorage.getItem(CLE_MEILLEUR_SCORE)) || 0;
+  } catch {
+    return 0; // stockage indisponible (navigation privée stricte, etc.)
+  }
+}
+
+function ecrireMeilleurScore(score) {
+  try {
+    localStorage.setItem(CLE_MEILLEUR_SCORE, String(score));
+  } catch {
+    /* tant pis : le record ne sera pas gardé */
+  }
+}
+
+function afficherHud() {
+  ui.score.textContent = scoreActuel();
+  ui.pieces.textContent = partie.pieces;
+}
+
+function reinitialiser() {
+  viderPiste();
+  Object.assign(joueur, { couloir: 0, x: 0, y: 0, vy: 0, auSol: true });
+  partie.vitesse = VITESSE_DEPART;
+  partie.distance = 0;
+  partie.pieces = 0;
+  partie.secousse = 0;
+  zDerniereRangee = Z_PREMIERE_RANGEE + ESPACEMENT_MIN;
+  prochainEspacement = ESPACEMENT_MIN;
+  genererSiBesoin();
+  afficherHud();
+}
+
+function demarrer() {
+  if (partie.etat === 'course') return;
+  reinitialiser();
+  partie.etat = 'course';
+  ui.depart.hidden = true;
+  ui.fin.hidden = true;
+  ui.hud.hidden = false;
+  horloge.getDelta(); // ne pas compter le temps passé sur l'écran
+}
+
+function perdre() {
+  partie.etat = 'fin';
+  partie.secousse = 0.4;
+  const score = scoreActuel();
+  const ancien = lireMeilleurScore();
+  const record = score > ancien;
+  if (record) ecrireMeilleurScore(score);
+  ui.scoreFin.textContent = score;
+  ui.meilleurFin.textContent = Math.max(score, ancien);
+  ui.record.hidden = !record;
+  ui.fin.hidden = false;
+  afficherHud();
+}
+
+// ---------------------------------------------------------------------------
 // État du joueur et contrôles
 // ---------------------------------------------------------------------------
 const joueur = {
@@ -290,10 +555,12 @@ const joueur = {
 };
 
 function changerCouloir(direction) {
+  if (partie.etat !== 'course') return;
   joueur.couloir = THREE.MathUtils.clamp(joueur.couloir + direction, -1, 1);
 }
 
 function sauter() {
+  if (partie.etat !== 'course') return;
   if (joueur.auSol) {
     joueur.vy = FORCE_SAUT;
     joueur.auSol = false;
@@ -315,10 +582,22 @@ window.addEventListener('keydown', (e) => {
     case 'Space':
     case 'ArrowUp':
     case 'KeyW':
-      sauter();
+      if (partie.etat === 'accueil' && e.code === 'Space') demarrer();
+      else sauter();
+      e.preventDefault();
+      break;
+    case 'Enter':
+    case 'NumpadEnter':
+      if (partie.etat === 'fin') demarrer();
       e.preventDefault();
       break;
   }
+});
+
+ui.depart.addEventListener('pointerdown', () => demarrer());
+ui.rejouer.addEventListener('click', () => {
+  ui.rejouer.blur();
+  if (partie.etat === 'fin') demarrer();
 });
 
 // ---------------------------------------------------------------------------
@@ -343,10 +622,17 @@ function mettreAJourJoueur(dt) {
 
   // Animation
   const { corps, brasG, brasD, jambeG, jambeD, pan } = heros.userData;
-  joueur.tempsCourse += dt * 13;
+  // Les foulées accélèrent avec la vitesse
+  joueur.tempsCourse += dt * 13 * Math.sqrt(partie.vitesse / VITESSE_DEPART);
   const t = joueur.tempsCourse;
 
-  if (joueur.auSol) {
+  if (partie.etat === 'accueil') {
+    // Pose d'attente : respiration tranquille
+    const souffle = Math.sin(t * 0.25);
+    jambeG.rotation.x = jambeD.rotation.x = 0;
+    brasG.rotation.x = brasD.rotation.x = 0.1 + souffle * 0.05;
+    corps.position.y = souffle * 0.03;
+  } else if (joueur.auSol) {
     const balance = Math.sin(t) * 0.9;
     jambeG.rotation.x = balance;
     jambeD.rotation.x = -balance;
@@ -364,7 +650,7 @@ function mettreAJourJoueur(dt) {
   // Inclinaison dans les virages + légère penche en avant
   corps.rotation.z = THREE.MathUtils.clamp(-ecart * 0.25, -0.4, 0.4);
   corps.rotation.y = THREE.MathUtils.clamp(-ecart * 0.3, -0.5, 0.5);
-  corps.rotation.x = -0.12;
+  corps.rotation.x = partie.etat === 'accueil' ? 0 : -0.12;
   pan.rotation.y = Math.sin(t * 0.7) * 0.3;
 
   heros.position.set(joueur.x, joueur.y, 0);
@@ -383,6 +669,14 @@ function mettreAJourCamera(dt) {
   camera.position.y += (4.2 + joueur.y * 0.3 - camera.position.y) * k;
   camera.lookAt(joueur.x * 0.4, 1.2 + joueur.y * 0.2, -6);
 
+  // Petite secousse au moment du choc
+  if (partie.secousse > 0) {
+    partie.secousse = Math.max(0, partie.secousse - dt);
+    const a = partie.secousse * 0.5;
+    camera.position.x += hasard(-a, a);
+    camera.position.y += hasard(-a, a);
+  }
+
   soleil.position.set(joueur.x + 6, 12, 6);
   soleil.target.position.set(joueur.x, 0, 0);
 }
@@ -390,8 +684,26 @@ function mettreAJourCamera(dt) {
 const horloge = new THREE.Clock();
 function boucle() {
   const dt = Math.min(horloge.getDelta(), 1 / 20); // évite les grands sauts si l'onglet était en pause
-  avancerPiste(dt);
-  mettreAJourJoueur(dt);
+
+  if (partie.etat === 'course') {
+    partie.vitesse = Math.min(VITESSE_MAX, partie.vitesse + ACCELERATION * dt);
+    const dz = partie.vitesse * dt;
+    partie.distance += dz;
+    avancerPiste(dz);
+    avancerObjets(dz, dt);
+    genererSiBesoin();
+    mettreAJourJoueur(dt);
+    verifierCollisions(dz);
+    if (partie.etat === 'course') afficherHud();
+  } else if (partie.etat === 'accueil') {
+    mettreAJourJoueur(dt);
+  } else {
+    // Game over : le monde est figé, le héros bascule en arrière, les pièces tournent encore
+    const { corps } = heros.userData;
+    corps.rotation.x += (0.5 - corps.rotation.x) * (1 - Math.exp(-10 * dt));
+    for (const obj of objets) if (obj.userData.type === 'piece') obj.rotation.y += dt * 5;
+  }
+
   mettreAJourCamera(dt);
   rendu.render(scene, camera);
 }
@@ -414,4 +726,4 @@ redimensionner();
 
 window.__jeuDemarre = true;
 // Accès pratique pour le débogage / les tests dans la console
-window.__jeu = { joueur, changerCouloir, sauter };
+window.__jeu = { joueur, partie, objets, changerCouloir, sauter, demarrer, scoreActuel };

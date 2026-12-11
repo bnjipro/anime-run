@@ -15,10 +15,34 @@
   </script>
 </head>
 <body>
-  <div id="aide">
-    <span>← → changer de couloir</span>
-    <span>Espace / ↑ sauter</span>
+  <!-- Score en haut de l'écran pendant la course -->
+  <div id="hud" hidden>
+    <div class="bulle">Score <b id="score">0</b></div>
+    <div class="bulle"><span class="icone-piece"></span><b id="pieces">0</b></div>
   </div>
+
+  <!-- Écran de départ -->
+  <div id="ecranDepart" class="ecran">
+    <h1>Anime Run</h1>
+    <p class="clignote">Appuie sur Espace pour courir</p>
+    <div id="aide">
+      <span>← → changer de couloir</span>
+      <span>Espace / ↑ sauter</span>
+    </div>
+  </div>
+
+  <!-- Écran de fin -->
+  <div id="ecranFin" class="ecran" hidden>
+    <div class="panneau">
+      <h1>Game Over</h1>
+      <p class="nouveau-record" id="nouveauRecord" hidden>Nouveau record !</p>
+      <p>Score <b id="scoreFin">0</b></p>
+      <p>Meilleur <b id="meilleurFin">0</b></p>
+      <button id="rejouer" type="button">Rejouer</button>
+      <small>ou appuie sur Entrée</small>
+    </div>
+  </div>
+
   <div id="erreur" hidden>
     Le jeu n'a pas pu démarrer.<br>
     Lance-le via un petit serveur local (voir CLAUDE.md) :<br>
