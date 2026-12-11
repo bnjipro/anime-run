@@ -1,4 +1,4 @@
-// Anime Run — étape 2 : obstacles, pièces, score, accélération, écrans de départ et de game over.
+// Anime Run — étape 3 : ambiance anime (coucher de soleil, cerisiers, effets) + Dash.
 import * as THREE from 'three';
 
 // ---------------------------------------------------------------------------
@@ -30,21 +30,40 @@ const POINTS_PAR_UNITE = 1;         // le score monte avec la distance parcourue
 const POINTS_PAR_PIECE = 10;        // bonus par pièce ramassée
 const CLE_MEILLEUR_SCORE = 'animeRun.meilleurScore';
 
+// Dash (touche Maj)
+const DASH_DUREE = 2;               // secondes d'accélération
+const DASH_RECHARGE = 10;           // secondes avant de pouvoir recommencer
+const DASH_MULTIPLICATEUR = 1.6;    // vitesse × 1,6 pendant le dash
+
+// Effets visuels
+const SEUIL_LIGNES_VITESSE = 20;    // les lignes de vitesse apparaissent au-delà
+const NB_PETALES = 160;             // pétales de cerisier qui tombent
+const NB_NUAGES = 9;
+
 // Boîte de collision du héros (volontairement un peu plus petite que le dessin)
 const HEROS_DEMI_LARGEUR = 0.35;
 const HEROS_HAUTEUR = 2.4;
 const HEROS_DEMI_PROFONDEUR = 0.25;
 
 const COULEURS = {
-  ciel: 0x7fd8ff,
-  brume: 0xbfeaff,
+  cielHaut: 0x3d2f7f,      // violet profond en haut
+  cielMilieu: 0xff7fae,    // rose
+  cielHorizon: 0xffb86b,   // orange près de l'horizon
+  soleil: 0xfff0b8,
+  montagneLoin: 0xc68ac9,
+  montagneProche: 0x8a5aa8,
+  neige: 0xffe3f0,
+  nuage: 0xffe8f0,
+  brume: 0xffc0a8,
   piste: 0xffe9b8,
   pisteAlt: 0xffd98a,
   ligne: 0xffffff,
   bord: 0xff4f8b,
-  herbe: 0x5fe08a,
-  tronc: 0x9a5b3c,
-  feuillage: 0x2fc27a,
+  herbe: 0x7fd67a,
+  tronc: 0x6b3b3b,
+  cerisier: 0xffb3d1,
+  cerisierFonce: 0xff8fbf,
+  petale: 0xffc6de,
   fleur: 0xffe14f,
   contour: 0x1b1b2f,
   piece: 0xffc83d,
@@ -54,6 +73,9 @@ const COULEURS = {
   bloc: 0x8a5cff,
   blocBande: 0xffe14f,
 };
+
+const hasard = (a, b) => a + Math.random() * (b - a);
+const auHasard = (liste) => liste[Math.floor(Math.random() * liste.length)];
 
 // ---------------------------------------------------------------------------
 // Rendu, scène, caméra
@@ -66,16 +88,15 @@ rendu.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(rendu.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(COULEURS.ciel);
 scene.fog = new THREE.Fog(COULEURS.brume, 45, 120);
 
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 200);
 camera.position.set(0, 4.2, 7.5);
 camera.lookAt(0, 1.2, -6);
 
-// Lumières : une directionnelle franche (ombres nettes) + une ambiante douce
-scene.add(new THREE.HemisphereLight(0xffffff, 0x88aaff, 1.1));
-const soleil = new THREE.DirectionalLight(0xffffff, 2.2);
+// Lumières chaudes de fin de journée : une directionnelle franche + une ambiante rosée
+scene.add(new THREE.HemisphereLight(0xffe0ec, 0x8a6ac0, 1.15));
+const soleil = new THREE.DirectionalLight(0xffe2c4, 2.1);
 soleil.position.set(6, 12, 6);
 soleil.castShadow = true;
 soleil.shadow.mapSize.set(1024, 1024);
@@ -134,6 +155,149 @@ function boule(r, couleur, contour = true) {
 }
 
 // ---------------------------------------------------------------------------
+// Décor lointain : ciel en dégradé, soleil, montagnes et nuages (suivent la caméra)
+// ---------------------------------------------------------------------------
+const decorLointain = new THREE.Group();
+scene.add(decorLointain);
+
+// Dôme de ciel : dégradé vertical calculé dans un petit shader
+const ciel = new THREE.Mesh(
+  new THREE.SphereGeometry(185, 32, 16),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: {
+      haut: { value: new THREE.Color(COULEURS.cielHaut) },
+      milieu: { value: new THREE.Color(COULEURS.cielMilieu) },
+      horizon: { value: new THREE.Color(COULEURS.cielHorizon) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 haut, milieu, horizon;
+      varying vec3 vDir;
+      void main() {
+        float h = vDir.y;
+        vec3 c = mix(horizon, milieu, smoothstep(0.0, 0.2, h));
+        c = mix(c, haut, smoothstep(0.2, 0.6, h));
+        gl_FragColor = vec4(c, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  }),
+);
+ciel.renderOrder = -1;
+decorLointain.add(ciel);
+
+// Soleil couchant + halo, à moitié caché par les montagnes
+const disqueSoleil = new THREE.Mesh(
+  new THREE.CircleGeometry(16, 48),
+  new THREE.MeshBasicMaterial({ color: COULEURS.soleil, fog: false }),
+);
+disqueSoleil.position.set(30, 12, -172);
+const haloSoleil = new THREE.Mesh(
+  new THREE.CircleGeometry(26, 48),
+  new THREE.MeshBasicMaterial({ color: COULEURS.soleil, transparent: true, opacity: 0.3, fog: false, depthWrite: false }),
+);
+haloSoleil.position.set(30, 12, -173);
+decorLointain.add(haloSoleil, disqueSoleil);
+
+// Montagnes : silhouettes plates en aplats, deux copies côte à côte pour boucler
+const LARGEUR_CHAINE = 500;
+function creerChaine(couleur, hauteurMax, nbPics, z, neige) {
+  const groupe = new THREE.Group();
+  const forme = new THREE.Shape();
+  const pics = [];
+  forme.moveTo(-LARGEUR_CHAINE / 2, -20);
+  for (let i = 0; i <= nbPics; i++) {
+    const x = -LARGEUR_CHAINE / 2 + (i / nbPics) * LARGEUR_CHAINE;
+    // Premier et dernier pic à la même hauteur pour que la boucle soit invisible
+    const y = i === 0 || i === nbPics ? hauteurMax * 0.4 : hauteurMax * hasard(0.35, 1);
+    const xPic = i === 0 || i === nbPics ? x : x + hasard(-8, 8);
+    forme.lineTo(xPic, y);
+    pics.push([xPic, y]);
+    if (i < nbPics) forme.lineTo(x + LARGEUR_CHAINE / nbPics / 2, y * hasard(0.25, 0.5));
+  }
+  forme.lineTo(LARGEUR_CHAINE / 2, -20);
+  const geo = new THREE.ShapeGeometry(forme);
+  const mat = new THREE.MeshBasicMaterial({ color: couleur, fog: false });
+
+  // Calottes de neige (petits triangles) sur les pics les plus hauts
+  let geoNeige = null;
+  if (neige) {
+    const sommets = [];
+    for (const [x, y] of pics) {
+      if (y < hauteurMax * 0.7) continue;
+      const t = 0.18 * y;
+      sommets.push(x, y, 0.1, x - t * 0.9, y - t, 0.1, x + t * 0.9, y - t, 0.1);
+    }
+    geoNeige = new THREE.BufferGeometry();
+    geoNeige.setAttribute('position', new THREE.Float32BufferAttribute(sommets, 3));
+  }
+  const matNeige = new THREE.MeshBasicMaterial({ color: COULEURS.neige, fog: false });
+
+  for (const decalage of [0, LARGEUR_CHAINE]) {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.x = decalage;
+    groupe.add(m);
+    if (geoNeige) {
+      const n = new THREE.Mesh(geoNeige, matNeige);
+      n.position.x = decalage;
+      groupe.add(n);
+    }
+  }
+  groupe.position.z = z;
+  decorLointain.add(groupe);
+  return groupe;
+}
+const montagnes = [
+  { groupe: creerChaine(COULEURS.montagneLoin, 46, 9, -165, true), vitesse: 0.6, decal: 0 },
+  { groupe: creerChaine(COULEURS.montagneProche, 26, 13, -150, false), vitesse: 1.4, decal: 120 },
+];
+
+// Nuages : boules aplaties en toon, éclairées en rose par le couchant
+const materiauNuage = new THREE.MeshToonMaterial({
+  color: COULEURS.nuage,
+  emissive: 0x6a3550,
+  gradientMap: degradeToon,
+  fog: false,
+});
+const nuages = [];
+function creerNuage() {
+  const nuage = new THREE.Group();
+  const n = 3 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), materiauNuage);
+    const r = hasard(3, 6);
+    m.scale.set(r * 1.4, r * 0.75, r);
+    m.position.set((i - (n - 1) / 2) * 5 + hasard(-1, 1), hasard(-1, 1.5), hasard(-2, 2));
+    nuage.add(m);
+  }
+  nuage.position.set(hasard(-220, 220), hasard(24, 52), hasard(-160, -120));
+  nuage.userData.vitesse = hasard(1.5, 4);
+  decorLointain.add(nuage);
+  nuages.push(nuage);
+}
+for (let i = 0; i < NB_NUAGES; i++) creerNuage();
+
+function animerDecorLointain(dt, vitesse) {
+  decorLointain.position.set(camera.position.x, 0, camera.position.z);
+  // Les montagnes défilent lentement de droite à gauche (un peu plus vite quand on court)
+  for (const m of montagnes) {
+    m.decal += dt * m.vitesse * (0.4 + vitesse * 0.05);
+    m.groupe.position.x = -(m.decal % LARGEUR_CHAINE);
+  }
+  for (const nuage of nuages) {
+    nuage.position.x -= dt * nuage.userData.vitesse * (0.5 + vitesse * 0.06);
+    if (nuage.position.x < -240) nuage.position.x += 480;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Piste : segments qui avancent vers la caméra et sont recyclés à l'arrière
 // ---------------------------------------------------------------------------
 const largeurPiste = LARGEUR_COULOIR * 3 + 0.6;
@@ -173,21 +337,29 @@ function creerSegment(index) {
     herbe.receiveShadow = true;
     seg.add(herbe);
 
-    // Arbres « bonbons » (tronc cube + feuillage sphère), placés un peu au hasard
-    if (Math.random() < 0.8) {
+    // Cerisiers en fleurs : tronc + grappe de boules roses, placés un peu au hasard
+    if (Math.random() < 0.85) {
       const arbre = new THREE.Group();
-      const tronc = bloc(0.4, 1.4, 0.4, COULEURS.tronc);
-      tronc.position.y = 0.7;
-      const feuillage = boule(1.1 + Math.random() * 0.4, COULEURS.feuillage);
-      feuillage.position.y = 2.1;
-      arbre.add(tronc, feuillage);
+      const tronc = bloc(0.4, 1.8, 0.4, COULEURS.tronc);
+      tronc.position.y = 0.9;
+      const branche = bloc(0.22, 1.0, 0.22, COULEURS.tronc, false);
+      branche.position.set(cote * -0.35, 1.9, 0);
+      branche.rotation.z = cote * 0.7;
+      arbre.add(tronc, branche);
+      const grappes = [[0, 2.5, 0, 1.15], [-0.85, 2.15, 0.2, 0.8], [0.8, 2.25, -0.25, 0.85], [0.1, 3.15, 0.1, 0.75]];
+      for (const [x, y, z, r] of grappes) {
+        const fleurs = boule(r * hasard(0.9, 1.15), Math.random() < 0.6 ? COULEURS.cerisier : COULEURS.cerisierFonce);
+        fleurs.position.set(x, y, z);
+        arbre.add(fleurs);
+      }
+      arbre.rotation.y = hasard(0, Math.PI * 2);
       arbre.position.set(cote * (largeurPiste / 2 + 2.5 + Math.random() * 5), 0, (Math.random() - 0.5) * LONGUEUR_SEGMENT);
       seg.add(arbre);
     }
 
     // Petites fleurs
     for (let f = 0; f < 3; f++) {
-      const fleur = boule(0.18, f % 2 ? COULEURS.fleur : COULEURS.bord, false);
+      const fleur = boule(0.18, f % 2 ? COULEURS.fleur : COULEURS.cerisier, false);
       fleur.position.set(cote * (largeurPiste / 2 + 1 + Math.random() * 8), 0.05, (Math.random() - 0.5) * LONGUEUR_SEGMENT);
       seg.add(fleur);
     }
@@ -307,6 +479,226 @@ ombreSol.position.y = 0.02;
 scene.add(ombreSol);
 
 // ---------------------------------------------------------------------------
+// Pétales de cerisier qui tombent (un seul InstancedMesh : très léger à dessiner)
+// ---------------------------------------------------------------------------
+const geoPetale = new THREE.PlaneGeometry(0.2, 0.13);
+const petales = new THREE.InstancedMesh(
+  geoPetale,
+  new THREE.MeshBasicMaterial({ color: COULEURS.petale, side: THREE.DoubleSide }),
+  NB_PETALES,
+);
+petales.frustumCulled = false; // les instances bougent partout : pas de boîte englobante fiable
+scene.add(petales);
+const etatPetales = [];
+const factice = new THREE.Object3D();
+
+function replacerPetale(p, auDebut) {
+  // Surtout sur les côtés (sous les cerisiers), quelques-uns au-dessus de la piste
+  const cote = Math.random() < 0.5 ? -1 : 1;
+  p.x = Math.random() < 0.3 ? hasard(-4, 4) : cote * hasard(largeurPiste / 2, largeurPiste / 2 + 9);
+  p.y = auDebut ? hasard(0, 9) : hasard(7, 10);
+  p.z = auDebut ? hasard(-70, 6) : hasard(-70, -10);
+  p.chute = hasard(0.7, 1.4);
+  p.phase = hasard(0, Math.PI * 2);
+  p.tourne = hasard(1, 3);
+}
+for (let i = 0; i < NB_PETALES; i++) {
+  const p = {};
+  replacerPetale(p, true);
+  etatPetales.push(p);
+}
+
+function animerPetales(dt, dz) {
+  for (let i = 0; i < NB_PETALES; i++) {
+    const p = etatPetales[i];
+    p.phase += dt * p.tourne;
+    p.y -= p.chute * dt;
+    p.z += dz;
+    if (p.y < 0.05 || p.z > camera.position.z + 2) replacerPetale(p, false);
+    factice.position.set(p.x + Math.sin(p.phase) * 0.6, p.y, p.z);
+    factice.rotation.set(p.phase, p.phase * 0.7, Math.cos(p.phase));
+    factice.updateMatrix();
+    petales.setMatrixAt(i, factice.matrix);
+  }
+  petales.instanceMatrix.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------------------
+// Particules : poussière à l'atterrissage, éclats dorés des pièces
+// ---------------------------------------------------------------------------
+const geoPoussiere = new THREE.IcosahedronGeometry(0.22, 0);
+const geoEtincelle = new THREE.OctahedronGeometry(0.13, 0);
+const geoAnneau = new THREE.RingGeometry(0.35, 0.5, 24);
+const particules = [];
+const reserveParticules = [];
+
+function emettre(geo, couleur, x, y, z, vx, vy, vz, vie, taille, grossit, gravite, suitMonde) {
+  let m = reserveParticules.pop();
+  if (!m) {
+    m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+  }
+  m.geometry = geo;
+  m.material.color.setHex(couleur);
+  m.material.opacity = 1;
+  m.position.set(x, y, z);
+  m.rotation.set(hasard(0, 3), hasard(0, 3), 0);
+  m.scale.setScalar(taille);
+  m.userData = { vx, vy, vz, vie, vieMax: vie, taille, grossit, gravite, suitMonde };
+  scene.add(m);
+  particules.push(m);
+}
+
+function poussiereAtterrissage() {
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    emettre(geoPoussiere, 0xfff1e0, joueur.x + Math.cos(a) * 0.3, 0.12, Math.sin(a) * 0.3,
+      Math.cos(a) * hasard(1.5, 2.6), hasard(0.4, 1.2), Math.sin(a) * hasard(1.5, 2.6),
+      hasard(0.35, 0.55), hasard(0.6, 1), 2.2, 0, true);
+  }
+}
+
+function eclatPiece(x, y, z) {
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    emettre(geoEtincelle, i % 2 ? 0xffe066 : 0xffffff, x, y, z,
+      Math.cos(a) * hasard(3, 5), Math.sin(a) * hasard(3, 5) + 1.5, hasard(-1, 1),
+      hasard(0.35, 0.5), 1, -0.8, 6, false);
+  }
+  // Anneau doré qui s'élargit (face à la caméra)
+  emettre(geoAnneau, 0xffd23d, x, y, z, 0, 0, 0, 0.3, 1, 5, 0, false);
+  particules[particules.length - 1].rotation.set(0, 0, 0);
+}
+
+function animerParticules(dt, dz) {
+  for (let i = particules.length - 1; i >= 0; i--) {
+    const m = particules[i];
+    const d = m.userData;
+    d.vie -= dt;
+    if (d.vie <= 0) {
+      scene.remove(m);
+      particules.splice(i, 1);
+      reserveParticules.push(m);
+      continue;
+    }
+    const t = 1 - d.vie / d.vieMax; // 0 → 1 au fil de la vie
+    d.vy -= d.gravite * dt;
+    m.position.x += d.vx * dt;
+    m.position.y += d.vy * dt;
+    m.position.z += d.vz * dt + (d.suitMonde ? dz : 0);
+    d.vx *= 1 - 3 * dt;
+    d.vz *= 1 - 3 * dt;
+    m.scale.setScalar(Math.max(0.01, d.taille * (1 + d.grossit * t)));
+    if (m.geometry !== geoAnneau) m.rotation.x += dt * 6;
+    m.material.opacity = 1 - t * t;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Traînée colorée du Dash : un ruban (cyan → rose → jaune) qui suit le héros
+// ---------------------------------------------------------------------------
+const NB_POINTS_TRAINEE = 26;
+const INTERVALLE_TRAINEE = 0.014; // un point toutes les 14 ms, quel que soit le nombre d'images/s
+let minuteurTrainee = 0;
+const pointsTrainee = Array.from({ length: NB_POINTS_TRAINEE }, () => new THREE.Vector3());
+const geoTrainee = new THREE.BufferGeometry();
+const positionsTrainee = new Float32Array(NB_POINTS_TRAINEE * 3 * 3); // 3 sommets par point
+const couleursTrainee = new Float32Array(NB_POINTS_TRAINEE * 3 * 4);
+{
+  const teintes = [new THREE.Color(0x3ee8ff), new THREE.Color(0xff4fb3), new THREE.Color(0xffe14f)];
+  const indices = [];
+  for (let i = 0; i < NB_POINTS_TRAINEE; i++) {
+    for (let k = 0; k < 3; k++) {
+      const c = teintes[k];
+      couleursTrainee.set([c.r, c.g, c.b, 0], (i * 3 + k) * 4);
+    }
+    if (i < NB_POINTS_TRAINEE - 1) {
+      for (let k = 0; k < 2; k++) {
+        const a = i * 3 + k;
+        const b = (i + 1) * 3 + k;
+        indices.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+  }
+  geoTrainee.setIndex(indices);
+}
+geoTrainee.setAttribute('position', new THREE.BufferAttribute(positionsTrainee, 3));
+geoTrainee.setAttribute('color', new THREE.BufferAttribute(couleursTrainee, 4));
+const trainee = new THREE.Mesh(
+  geoTrainee,
+  new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+);
+trainee.frustumCulled = false;
+trainee.visible = false;
+scene.add(trainee);
+
+function animerTrainee(dt, dz, intensite) {
+  // Tous les points reculent avec le monde ; à intervalle régulier on en « dépose » un nouveau
+  for (const p of pointsTrainee) p.z += dz;
+  minuteurTrainee -= dt;
+  if (minuteurTrainee <= 0) {
+    minuteurTrainee = INTERVALLE_TRAINEE;
+    const dernier = pointsTrainee.pop();
+    pointsTrainee.splice(1, 0, dernier.copy(pointsTrainee[0]));
+  }
+  pointsTrainee[0].set(joueur.x, joueur.y + 0.3, 0.3); // le premier point colle au héros
+  trainee.visible = intensite > 0.01;
+  if (!trainee.visible) return;
+  for (let i = 0; i < NB_POINTS_TRAINEE; i++) {
+    const p = pointsTrainee[i];
+    const fin = 1 - i / (NB_POINTS_TRAINEE - 1);
+    const demi = 0.75 * (0.35 + 0.65 * fin);
+    positionsTrainee.set([p.x - demi, p.y, p.z, p.x, p.y + 0.05, p.z, p.x + demi, p.y, p.z], i * 9);
+    for (let k = 0; k < 3; k++) couleursTrainee[(i * 3 + k) * 4 + 3] = Math.min(1, 1.4 * fin) * intensite;
+  }
+  geoTrainee.attributes.position.needsUpdate = true;
+  geoTrainee.attributes.color.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------------------
+// Lignes de vitesse : traits blancs dessinés sur un canevas 2D par-dessus le jeu
+// ---------------------------------------------------------------------------
+const canevasLignes = document.getElementById('lignesVitesse');
+const ctxLignes = canevasLignes.getContext('2d');
+let minuteurLignes = 0;
+let lignesAffichees = false;
+
+function dessinerLignesVitesse(dt, intensite) {
+  minuteurLignes -= dt;
+  if (intensite <= 0.01) {
+    if (lignesAffichees) {
+      ctxLignes.clearRect(0, 0, canevasLignes.width, canevasLignes.height);
+      lignesAffichees = false;
+    }
+    return;
+  }
+  if (minuteurLignes > 0) return; // on redessine ~16 fois par seconde : effet « manga » saccadé
+  minuteurLignes = 0.06;
+  lignesAffichees = true;
+  const l = canevasLignes.width;
+  const h = canevasLignes.height;
+  const cx = l / 2;
+  const cy = h * 0.42;
+  const rayon = Math.hypot(l, h) / 2;
+  ctxLignes.clearRect(0, 0, l, h);
+  ctxLignes.fillStyle = `rgba(255, 255, 255, ${0.35 + 0.45 * intensite})`;
+  const nb = Math.round(14 + 36 * intensite);
+  ctxLignes.beginPath();
+  for (let i = 0; i < nb; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const debut = rayon * hasard(0.78 - 0.18 * intensite, 0.95);
+    const epaisseur = hasard(1.5, 5) * (0.5 + intensite);
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    // Triangle fin : pointe vers le centre, large au bord de l'écran
+    ctxLignes.moveTo(cx + cos * debut, cy + sin * debut);
+    ctxLignes.lineTo(cx + cos * rayon * 1.2 - sin * epaisseur, cy + sin * rayon * 1.2 + cos * epaisseur);
+    ctxLignes.lineTo(cx + cos * rayon * 1.2 + sin * epaisseur, cy + sin * rayon * 1.2 - cos * epaisseur);
+    ctxLignes.closePath();
+  }
+  ctxLignes.fill();
+}
+
+// ---------------------------------------------------------------------------
 // Obstacles et pièces (réserve d'objets réutilisés pour éviter de recréer des meshes)
 // ---------------------------------------------------------------------------
 const geoPiece = new THREE.CylinderGeometry(0.42, 0.42, 0.12, 24);
@@ -380,8 +772,6 @@ function viderPiste() {
   for (let i = objets.length - 1; i >= 0; i--) retirer(i);
 }
 
-const hasard = (a, b) => a + Math.random() * (b - a);
-const auHasard = (liste) => liste[Math.floor(Math.random() * liste.length)];
 
 // Une rangée = ce qu'on trouve dans les 3 couloirs à une même profondeur.
 // Un couloir est toujours laissé entièrement libre : jamais 3 couloirs bloqués.
@@ -447,6 +837,7 @@ function verifierCollisions(dz) {
     if (d.type === 'piece') {
       const y = obj.position.y;
       if (y > joueur.y - 0.4 && y < joueur.y + HEROS_HAUTEUR + 0.2) {
+        eclatPiece(obj.position.x, obj.position.y, obj.position.z);
         retirer(i);
         partie.pieces++;
       }
@@ -470,6 +861,9 @@ const ui = {
   meilleurFin: document.getElementById('meilleurFin'),
   record: document.getElementById('nouveauRecord'),
   rejouer: document.getElementById('rejouer'),
+  dash: document.getElementById('dash'),
+  jaugeDash: document.getElementById('jaugeDash'),
+  flash: document.getElementById('flash'),
 };
 
 const partie = {
@@ -478,7 +872,53 @@ const partie = {
   distance: 0,
   pieces: 0,
   secousse: 0,
+  dashRestant: 0,   // secondes de dash restantes
+  dashRecharge: 0,  // secondes avant que le dash soit de nouveau prêt
+  boost: 0,         // 0 → 1 : intensité du dash, lissée
 };
+
+// Vitesse réellement appliquée (vitesse de base × bonus du dash)
+function vitesseEffective() {
+  return partie.vitesse * (1 + (DASH_MULTIPLICATEUR - 1) * partie.boost);
+}
+
+function lancerDash() {
+  if (partie.etat !== 'course' || partie.dashRestant > 0 || partie.dashRecharge > 0) return;
+  partie.dashRestant = DASH_DUREE;
+}
+
+function mettreAJourDash(dt) {
+  if (partie.dashRestant > 0) {
+    partie.dashRestant = Math.max(0, partie.dashRestant - dt);
+    if (partie.dashRestant === 0) partie.dashRecharge = DASH_RECHARGE; // la recharge commence à la fin du dash
+  } else if (partie.dashRecharge > 0) {
+    partie.dashRecharge = Math.max(0, partie.dashRecharge - dt);
+  }
+  const cible = partie.dashRestant > 0 ? 1 : 0;
+  partie.boost += (cible - partie.boost) * (1 - Math.exp(-8 * dt));
+  if (partie.boost < 0.001) partie.boost = 0;
+}
+
+let dernierEtatJauge = '';
+function afficherJaugeDash() {
+  let remplissage;
+  let etat;
+  if (partie.dashRestant > 0) {
+    remplissage = partie.dashRestant / DASH_DUREE;
+    etat = 'actif';
+  } else if (partie.dashRecharge > 0) {
+    remplissage = 1 - partie.dashRecharge / DASH_RECHARGE;
+    etat = 'recharge';
+  } else {
+    remplissage = 1;
+    etat = 'pret';
+  }
+  const cle = etat + Math.round(remplissage * 200);
+  if (cle === dernierEtatJauge) return; // on évite de toucher au DOM pour rien
+  dernierEtatJauge = cle;
+  ui.dash.className = 'bulle dash ' + etat;
+  ui.jaugeDash.style.transform = `scaleX(${remplissage})`;
+}
 
 function scoreActuel() {
   return Math.floor(partie.distance * POINTS_PAR_UNITE) + partie.pieces * POINTS_PAR_PIECE;
@@ -503,6 +943,7 @@ function ecrireMeilleurScore(score) {
 function afficherHud() {
   ui.score.textContent = scoreActuel();
   ui.pieces.textContent = partie.pieces;
+  afficherJaugeDash();
 }
 
 function reinitialiser() {
@@ -512,6 +953,10 @@ function reinitialiser() {
   partie.distance = 0;
   partie.pieces = 0;
   partie.secousse = 0;
+  partie.dashRestant = 0;
+  partie.dashRecharge = 0;
+  partie.boost = 0;
+  heros.userData.corps.rotation.x = 0;
   zDerniereRangee = Z_PREMIERE_RANGEE + ESPACEMENT_MIN;
   prochainEspacement = ESPACEMENT_MIN;
   genererSiBesoin();
@@ -530,7 +975,12 @@ function demarrer() {
 
 function perdre() {
   partie.etat = 'fin';
-  partie.secousse = 0.4;
+  partie.secousse = 0.6;
+  partie.dashRestant = 0;
+  // Flash blanc : on relance l'animation CSS
+  ui.flash.classList.remove('actif');
+  void ui.flash.offsetWidth;
+  ui.flash.classList.add('actif');
   const score = scoreActuel();
   const ancien = lireMeilleurScore();
   const record = score > ancien;
@@ -586,6 +1036,10 @@ window.addEventListener('keydown', (e) => {
       else sauter();
       e.preventDefault();
       break;
+    case 'ShiftLeft':
+    case 'ShiftRight':
+      if (!e.repeat) lancerDash();
+      break;
     case 'Enter':
     case 'NumpadEnter':
       if (partie.etat === 'fin') demarrer();
@@ -617,13 +1071,14 @@ function mettreAJourJoueur(dt) {
       joueur.y = 0;
       joueur.vy = 0;
       joueur.auSol = true;
+      poussiereAtterrissage();
     }
   }
 
   // Animation
   const { corps, brasG, brasD, jambeG, jambeD, pan } = heros.userData;
   // Les foulées accélèrent avec la vitesse
-  joueur.tempsCourse += dt * 13 * Math.sqrt(partie.vitesse / VITESSE_DEPART);
+  joueur.tempsCourse += dt * 13 * Math.sqrt(vitesseEffective() / VITESSE_DEPART);
   const t = joueur.tempsCourse;
 
   if (partie.etat === 'accueil') {
@@ -672,9 +1127,15 @@ function mettreAJourCamera(dt) {
   // Petite secousse au moment du choc
   if (partie.secousse > 0) {
     partie.secousse = Math.max(0, partie.secousse - dt);
-    const a = partie.secousse * 0.5;
+    const a = partie.secousse * 0.7;
     camera.position.x += hasard(-a, a);
     camera.position.y += hasard(-a, a);
+  }
+
+  const fov = fovBase + partie.boost * 10;
+  if (Math.abs(camera.fov - fov) > 0.01) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
   }
 
   soleil.position.set(joueur.x + 6, 12, 6);
@@ -682,12 +1143,26 @@ function mettreAJourCamera(dt) {
 }
 
 const horloge = new THREE.Clock();
+
+// Compteur d'images par seconde (lisible dans la console : __jeu.ips)
+const ips = { valeur: 0, images: 0, temps: 0 };
+function mesurerImages(dt) {
+  ips.images++;
+  ips.temps += dt;
+  if (ips.temps >= 0.5) {
+    ips.valeur = Math.round(ips.images / ips.temps);
+    ips.images = 0;
+    ips.temps = 0;
+  }
+}
 function boucle() {
   const dt = Math.min(horloge.getDelta(), 1 / 20); // évite les grands sauts si l'onglet était en pause
 
+  let dz = 0;
   if (partie.etat === 'course') {
     partie.vitesse = Math.min(VITESSE_MAX, partie.vitesse + ACCELERATION * dt);
-    const dz = partie.vitesse * dt;
+    mettreAJourDash(dt);
+    dz = vitesseEffective() * dt;
     partie.distance += dz;
     avancerPiste(dz);
     avancerObjets(dz, dt);
@@ -704,26 +1179,45 @@ function boucle() {
     for (const obj of objets) if (obj.userData.type === 'piece') obj.rotation.y += dt * 5;
   }
 
+  // Effets (tournent aussi sur les écrans d'accueil et de fin)
+  if (partie.etat === 'fin') partie.boost = 0;
+  const vitesseVue = partie.etat === 'course' ? vitesseEffective() : 0;
+  animerDecorLointain(dt, vitesseVue);
+  animerPetales(dt, dz);
+  animerParticules(dt, dz);
+  animerTrainee(dt, dz, partie.boost);
+  const intensiteLignes = Math.max(
+    (vitesseVue - SEUIL_LIGNES_VITESSE) / (VITESSE_MAX - SEUIL_LIGNES_VITESSE),
+    partie.boost,
+  );
+  dessinerLignesVitesse(dt, THREE.MathUtils.clamp(intensiteLignes, 0, 1));
+
   mettreAJourCamera(dt);
   rendu.render(scene, camera);
+  mesurerImages(dt);
 }
 rendu.setAnimationLoop(boucle);
 
 // ---------------------------------------------------------------------------
 // Adaptation à la taille de la fenêtre
 // ---------------------------------------------------------------------------
+let fovBase = 60;
 function redimensionner() {
   const l = window.innerWidth;
   const h = window.innerHeight;
   camera.aspect = l / h;
   // En mode portrait, on élargit le champ de vision pour garder les 3 couloirs visibles
-  camera.fov = camera.aspect < 1 ? 60 + (1 - camera.aspect) * 30 : 60;
+  fovBase = camera.aspect < 1 ? 60 + (1 - camera.aspect) * 30 : 60;
+  camera.fov = fovBase + partie.boost * 10;
   camera.updateProjectionMatrix();
   rendu.setSize(l, h);
+  canevasLignes.width = l;
+  canevasLignes.height = h;
+  lignesAffichees = false;
 }
 window.addEventListener('resize', redimensionner);
 redimensionner();
 
 window.__jeuDemarre = true;
 // Accès pratique pour le débogage / les tests dans la console
-window.__jeu = { joueur, partie, objets, changerCouloir, sauter, demarrer, scoreActuel };
+window.__jeu = { joueur, partie, objets, particules, pointsTrainee, ips, changerCouloir, sauter, lancerDash, demarrer, scoreActuel };

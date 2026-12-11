@@ -8,8 +8,9 @@ Jeu de course sans fin en 3D, style anime, dans le navigateur.
   (`import * as THREE from 'three'`).
 
 ## Fichiers
-- `index.html` : page, import map, score (HUD), écrans de départ et de fin, message d'erreur si le module ne démarre pas.
-- `style.css` : plein écran, interface style manga (bulles, écrans).
+- `index.html` : page, import map, police Google Fonts (Bangers), score + jauge Dash (HUD),
+  canevas des lignes de vitesse, flash, écrans de départ et de fin, message d'erreur.
+- `style.css` : plein écran, interface style manga (bulles, écrans, jauge, flash).
 - `jeu.js` : tout le jeu (scène, piste, héros, contrôles, boucle, redimensionnement).
 
 ## Lancer le jeu
@@ -22,13 +23,24 @@ python3 -m http.server 8000
 # puis ouvrir http://localhost:8000
 ```
 
-## État actuel (étape 2)
+## État actuel (étape 3)
 - Piste à 3 couloirs faite de segments recyclés qui défilent vers la caméra (+z).
   Le héros reste en z = 0 et court vers -z, la caméra est derrière lui.
 - Héros original en cubes et sphères (cheveux orange en pointes, écharpe rouge),
   animation de course (foulées plus rapides avec la vitesse), pose de saut, pose d'attente.
 - Contrôles : ← / → (ou A / D) pour changer de couloir (interpolation exponentielle),
-  Espace / ↑ (ou W) pour sauter (vitesse verticale + gravité).
+  Espace / ↑ (ou W) pour sauter (vitesse verticale + gravité), Maj pour le Dash.
+- Dash : vitesse × `DASH_MULTIPLICATEUR` pendant `DASH_DUREE` s, puis `DASH_RECHARGE` s
+  de recharge (commence à la fin du dash). `partie.boost` (0 → 1, lissé) pilote la
+  vitesse effective (`vitesseEffective()`), le champ de vision et la traînée arc-en-ciel.
+- Décor lointain (`decorLointain`, suit la caméra) : dôme de ciel en dégradé (petit
+  shader), soleil couchant, deux chaînes de montagnes et des nuages qui défilent lentement
+  sur le côté. Cerisiers roses le long de la piste, pétales (un seul `InstancedMesh`).
+- Effets : poussière à l'atterrissage et éclat doré des pièces (réserve de particules,
+  `emettre`), lignes de vitesse sur un canevas 2D au-dessus de la 3D (au-delà de
+  `SEUIL_LIGNES_VITESSE` ou pendant le dash), flash blanc CSS + tremblement au Game Over.
+- Tout ce qui dépend du temps est en secondes (pas en images) : la traînée dépose un
+  point toutes les `INTERVALLE_TRAINEE` s. `__jeu.ips` donne les images par seconde.
 - États de partie (`partie.etat`) : `accueil` (écran « Appuie sur Espace pour courir »,
   clic/tap aussi) → `course` → `fin` (Game Over, bouton « Rejouer » ou Entrée).
 - Obstacles générés par rangées (`genererRangee`) : barrières basses (à sauter) et blocs
@@ -39,6 +51,7 @@ python3 -m http.server 8000
 - Collisions par boîtes alignées, « balayées » en z (pas de traversée à grande vitesse).
 - Score = distance + 10 × pièces ; meilleur score dans `localStorage` (`animeRun.meilleurScore`).
 - La vitesse monte de `VITESSE_DEPART` à `VITESSE_MAX` (`ACCELERATION` par seconde).
+- Performance mesurée (Chrome, Apple M5, sans limite d'images) : ~500 images/s.
 - Rendu toon : `MeshToonMaterial` avec un dégradé à 3 paliers (`gradientMap`) et
   des contours noirs par « coque inversée » (mesh BackSide agrandi).
 - S'adapte à la fenêtre ; en mode portrait le champ de vision s'élargit.
@@ -49,4 +62,4 @@ python3 -m http.server 8000
 - `window.__jeu` expose l'état du joueur et de la partie pour le débogage dans la console.
 
 ## Pistes pour la suite
-Sons, contrôles tactiles (glisser), glissade sous des obstacles, bonus (aimant, bouclier), décors variés.
+Sons, contrôles tactiles (glisser), glissade sous des obstacles, autres bonus (aimant, bouclier), variations de décor.

@@ -4,6 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Anime Run</title>
+  <!-- Police style manga (Google Fonts) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bangers&display=swap">
   <link rel="stylesheet" href="style.css">
   <!-- Three.js chargé depuis un CDN via une import map (aucune installation) -->
   <script type="importmap">
@@ -15,10 +19,19 @@
   </script>
 </head>
 <body>
+  <!-- Lignes de vitesse (dessinées par jeu.js) et flash blanc du Game Over -->
+  <canvas id="lignesVitesse"></canvas>
+  <div id="flash"></div>
+
   <!-- Score en haut de l'écran pendant la course -->
   <div id="hud" hidden>
     <div class="bulle">Score <b id="score">0</b></div>
     <div class="bulle"><span class="icone-piece"></span><b id="pieces">0</b></div>
+    <div class="bulle dash pret" id="dash">
+      <span class="dash-nom">Dash</span>
+      <span class="jauge"><span id="jaugeDash"></span></span>
+      <kbd>Maj</kbd>
+    </div>
   </div>
 
   <!-- Écran de départ -->
@@ -28,6 +41,7 @@
     <div id="aide">
       <span>← → changer de couloir</span>
       <span>Espace / ↑ sauter</span>
+      <span>Maj dash</span>
     </div>
   </div>
 
