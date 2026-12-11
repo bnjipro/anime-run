@@ -1,0 +1,417 @@
+// Anime Run — étape 1 : piste infinie à 3 couloirs + héros qui change de couloir et saute.
+import * as THREE from 'three';
+
+// ---------------------------------------------------------------------------
+// Réglages
+// ---------------------------------------------------------------------------
+const LARGEUR_COULOIR = 2.2;        // distance entre deux couloirs
+const VITESSE_PISTE = 14;           // unités par seconde
+const LONGUEUR_SEGMENT = 10;        // longueur d'un morceau de piste
+const NB_SEGMENTS = 14;             // morceaux recyclés en boucle
+const VITESSE_LATERALE = 12;        // réactivité du changement de couloir
+const FORCE_SAUT = 9.5;
+const GRAVITE = 28;
+
+const COULEURS = {
+  ciel: 0x7fd8ff,
+  brume: 0xbfeaff,
+  piste: 0xffe9b8,
+  pisteAlt: 0xffd98a,
+  ligne: 0xffffff,
+  bord: 0xff4f8b,
+  herbe: 0x5fe08a,
+  tronc: 0x9a5b3c,
+  feuillage: 0x2fc27a,
+  fleur: 0xffe14f,
+  contour: 0x1b1b2f,
+};
+
+// ---------------------------------------------------------------------------
+// Rendu, scène, caméra
+// ---------------------------------------------------------------------------
+const rendu = new THREE.WebGLRenderer({ antialias: true });
+rendu.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+rendu.setSize(window.innerWidth, window.innerHeight);
+rendu.shadowMap.enabled = true;
+rendu.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(rendu.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(COULEURS.ciel);
+scene.fog = new THREE.Fog(COULEURS.brume, 45, 120);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(0, 4.2, 7.5);
+camera.lookAt(0, 1.2, -6);
+
+// Lumières : une directionnelle franche (ombres nettes) + une ambiante douce
+scene.add(new THREE.HemisphereLight(0xffffff, 0x88aaff, 1.1));
+const soleil = new THREE.DirectionalLight(0xffffff, 2.2);
+soleil.position.set(6, 12, 6);
+soleil.castShadow = true;
+soleil.shadow.mapSize.set(1024, 1024);
+soleil.shadow.camera.left = -8;
+soleil.shadow.camera.right = 8;
+soleil.shadow.camera.top = 8;
+soleil.shadow.camera.bottom = -8;
+soleil.shadow.camera.near = 1;
+soleil.shadow.camera.far = 40;
+scene.add(soleil);
+scene.add(soleil.target);
+
+// ---------------------------------------------------------------------------
+// Matériaux « toon » : dégradé à 3 paliers pour un ombrage en aplats
+// ---------------------------------------------------------------------------
+const degradeToon = (() => {
+  const paliers = new Uint8Array([90, 170, 255]);
+  const tex = new THREE.DataTexture(paliers, paliers.length, 1, THREE.RedFormat);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+})();
+
+const cacheMateriaux = new Map();
+function toon(couleur) {
+  if (!cacheMateriaux.has(couleur)) {
+    cacheMateriaux.set(couleur, new THREE.MeshToonMaterial({ color: couleur, gradientMap: degradeToon }));
+  }
+  return cacheMateriaux.get(couleur);
+}
+
+// Contour noir façon anime (technique de la « coque inversée »)
+const materiauContour = new THREE.MeshBasicMaterial({ color: COULEURS.contour, side: THREE.BackSide });
+function avecContour(mesh, epaisseur = 0.06) {
+  const contour = new THREE.Mesh(mesh.geometry, materiauContour);
+  mesh.geometry.computeBoundingSphere();
+  const r = mesh.geometry.boundingSphere.radius || 1;
+  contour.scale.setScalar(1 + epaisseur / r);
+  mesh.add(contour);
+  return mesh;
+}
+
+function bloc(l, h, p, couleur, contour = true) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(l, h, p), toon(couleur));
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return contour ? avecContour(m) : m;
+}
+
+function boule(r, couleur, contour = true) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), toon(couleur));
+  m.castShadow = true;
+  return contour ? avecContour(m, 0.05) : m;
+}
+
+// ---------------------------------------------------------------------------
+// Piste : segments qui avancent vers la caméra et sont recyclés à l'arrière
+// ---------------------------------------------------------------------------
+const largeurPiste = LARGEUR_COULOIR * 3 + 0.6;
+const segments = [];
+
+function creerSegment(index) {
+  const seg = new THREE.Group();
+
+  // Sol de la piste (couleurs alternées pour bien voir le défilement)
+  const sol = new THREE.Mesh(
+    new THREE.BoxGeometry(largeurPiste, 0.4, LONGUEUR_SEGMENT),
+    toon(index % 2 === 0 ? COULEURS.piste : COULEURS.pisteAlt),
+  );
+  sol.position.y = -0.2;
+  sol.receiveShadow = true;
+  seg.add(sol);
+
+  // Lignes pointillées entre les couloirs
+  for (const x of [-LARGEUR_COULOIR / 2, LARGEUR_COULOIR / 2]) {
+    for (let k = 0; k < 2; k++) {
+      const trait = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 2.5), toon(COULEURS.ligne));
+      trait.position.set(x, 0.01, -LONGUEUR_SEGMENT / 4 + k * (LONGUEUR_SEGMENT / 2));
+      trait.receiveShadow = true;
+      seg.add(trait);
+    }
+  }
+
+  // Bordures roses de chaque côté
+  for (const cote of [-1, 1]) {
+    const bordure = bloc(0.35, 0.5, LONGUEUR_SEGMENT, COULEURS.bord, false);
+    bordure.position.set(cote * (largeurPiste / 2 + 0.17), 0.05, 0);
+    seg.add(bordure);
+
+    // Herbe
+    const herbe = new THREE.Mesh(new THREE.BoxGeometry(30, 0.3, LONGUEUR_SEGMENT), toon(COULEURS.herbe));
+    herbe.position.set(cote * (largeurPiste / 2 + 15.35), -0.3, 0);
+    herbe.receiveShadow = true;
+    seg.add(herbe);
+
+    // Arbres « bonbons » (tronc cube + feuillage sphère), placés un peu au hasard
+    if (Math.random() < 0.8) {
+      const arbre = new THREE.Group();
+      const tronc = bloc(0.4, 1.4, 0.4, COULEURS.tronc);
+      tronc.position.y = 0.7;
+      const feuillage = boule(1.1 + Math.random() * 0.4, COULEURS.feuillage);
+      feuillage.position.y = 2.1;
+      arbre.add(tronc, feuillage);
+      arbre.position.set(cote * (largeurPiste / 2 + 2.5 + Math.random() * 5), 0, (Math.random() - 0.5) * LONGUEUR_SEGMENT);
+      seg.add(arbre);
+    }
+
+    // Petites fleurs
+    for (let f = 0; f < 3; f++) {
+      const fleur = boule(0.18, f % 2 ? COULEURS.fleur : COULEURS.bord, false);
+      fleur.position.set(cote * (largeurPiste / 2 + 1 + Math.random() * 8), 0.05, (Math.random() - 0.5) * LONGUEUR_SEGMENT);
+      seg.add(fleur);
+    }
+  }
+
+  return seg;
+}
+
+for (let i = 0; i < NB_SEGMENTS; i++) {
+  const seg = creerSegment(i);
+  // Le premier segment couvre la zone sous la caméra, les autres partent vers l'horizon
+  seg.position.z = LONGUEUR_SEGMENT - i * LONGUEUR_SEGMENT;
+  scene.add(seg);
+  segments.push(seg);
+}
+
+function avancerPiste(dt) {
+  const limite = camera.position.z + LONGUEUR_SEGMENT; // segment entièrement derrière la caméra
+  for (const seg of segments) {
+    seg.position.z += VITESSE_PISTE * dt;
+    if (seg.position.z - LONGUEUR_SEGMENT / 2 > limite) {
+      // On le renvoie tout au bout de la piste
+      seg.position.z -= NB_SEGMENTS * LONGUEUR_SEGMENT;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Héros : personnage original fait de cubes et de sphères
+// ---------------------------------------------------------------------------
+function creerHeros() {
+  const heros = new THREE.Group();
+  const corps = new THREE.Group(); // tout ce qui s'incline / rebondit
+  heros.add(corps);
+
+  const peau = 0xffd7b5;
+  const tenue = 0x3b6bff;
+  const cheveux = 0xff7a1a;
+  const echarpe = 0xff2d55;
+
+  // Buste
+  const buste = bloc(0.8, 0.85, 0.5, tenue);
+  buste.position.y = 1.3;
+  corps.add(buste);
+
+  // Écharpe qui flotte
+  const col = bloc(0.9, 0.18, 0.6, echarpe);
+  col.position.y = 1.75;
+  corps.add(col);
+  const pan = bloc(0.22, 0.12, 0.7, echarpe);
+  pan.position.set(0.25, 1.72, 0.55);
+  corps.add(pan);
+
+  // Tête : grosse sphère, grands yeux, cheveux en pointes (cubes tournés)
+  const tete = new THREE.Group();
+  tete.position.y = 2.25;
+  corps.add(tete);
+  tete.add(boule(0.48, peau));
+  const cheveuxBase = boule(0.52, cheveux);
+  cheveuxBase.scale.set(1, 0.75, 1);
+  cheveuxBase.position.set(0, 0.16, 0.05);
+  tete.add(cheveuxBase);
+  for (let i = 0; i < 5; i++) {
+    const meche = bloc(0.22, 0.22, 0.55, cheveux);
+    const a = (i / 4 - 0.5) * 1.6;
+    meche.position.set(Math.sin(a) * 0.35, 0.35 + Math.cos(a) * 0.08, 0.3);
+    meche.rotation.set(0.6, a * 0.5, 0.785);
+    tete.add(meche);
+  }
+  // Yeux (côté -z : le héros court vers l'horizon, on voit surtout son dos,
+  // mais on les voit pendant les changements de couloir)
+  for (const cote of [-1, 1]) {
+    const oeil = boule(0.11, 0x1b1b2f, false);
+    oeil.scale.set(0.8, 1.2, 0.5);
+    oeil.position.set(cote * 0.18, -0.02, -0.43);
+    tete.add(oeil);
+    const reflet = boule(0.035, 0xffffff, false);
+    reflet.position.set(cote * 0.18 + 0.03, 0.04, -0.48);
+    tete.add(reflet);
+  }
+
+  // Membres avec pivot à l'épaule / à la hanche pour l'animation de course
+  function membre(l, h, couleur, x, y) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, y, 0);
+    const m = bloc(l, h, l, couleur);
+    m.position.y = -h / 2;
+    pivot.add(m);
+    corps.add(pivot);
+    return pivot;
+  }
+  const brasG = membre(0.24, 0.7, peau, -0.55, 1.65);
+  const brasD = membre(0.24, 0.7, peau, 0.55, 1.65);
+  const jambeG = membre(0.3, 0.85, 0x1b1b2f, -0.2, 0.88);
+  const jambeD = membre(0.3, 0.85, 0x1b1b2f, 0.2, 0.88);
+  // Chaussures
+  for (const jambe of [jambeG, jambeD]) {
+    const chaussure = bloc(0.34, 0.2, 0.48, 0xffffff);
+    chaussure.position.set(0, -0.85, -0.06);
+    jambe.add(chaussure);
+  }
+
+  heros.userData = { corps, brasG, brasD, jambeG, jambeD, pan };
+  return heros;
+}
+
+const heros = creerHeros();
+scene.add(heros);
+
+// Ombre ronde sous le héros (reste au sol pendant le saut)
+const ombreSol = new THREE.Mesh(
+  new THREE.CircleGeometry(0.6, 24),
+  new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false }),
+);
+ombreSol.rotation.x = -Math.PI / 2;
+ombreSol.position.y = 0.02;
+scene.add(ombreSol);
+
+// ---------------------------------------------------------------------------
+// État du joueur et contrôles
+// ---------------------------------------------------------------------------
+const joueur = {
+  couloir: 0,       // -1 gauche, 0 centre, 1 droite
+  x: 0,
+  y: 0,
+  vy: 0,
+  auSol: true,
+  tempsCourse: 0,
+};
+
+function changerCouloir(direction) {
+  joueur.couloir = THREE.MathUtils.clamp(joueur.couloir + direction, -1, 1);
+}
+
+function sauter() {
+  if (joueur.auSol) {
+    joueur.vy = FORCE_SAUT;
+    joueur.auSol = false;
+  }
+}
+
+window.addEventListener('keydown', (e) => {
+  switch (e.code) {
+    case 'ArrowLeft':
+    case 'KeyA':
+      if (!e.repeat) changerCouloir(-1);
+      e.preventDefault();
+      break;
+    case 'ArrowRight':
+    case 'KeyD':
+      if (!e.repeat) changerCouloir(1);
+      e.preventDefault();
+      break;
+    case 'Space':
+    case 'ArrowUp':
+    case 'KeyW':
+      sauter();
+      e.preventDefault();
+      break;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Boucle de jeu
+// ---------------------------------------------------------------------------
+function mettreAJourJoueur(dt) {
+  // Déplacement latéral fluide : on rapproche x de la cible de façon exponentielle
+  const cibleX = joueur.couloir * LARGEUR_COULOIR;
+  const ecart = cibleX - joueur.x;
+  joueur.x += ecart * (1 - Math.exp(-VITESSE_LATERALE * dt));
+
+  // Saut avec gravité
+  if (!joueur.auSol) {
+    joueur.vy -= GRAVITE * dt;
+    joueur.y += joueur.vy * dt;
+    if (joueur.y <= 0) {
+      joueur.y = 0;
+      joueur.vy = 0;
+      joueur.auSol = true;
+    }
+  }
+
+  // Animation
+  const { corps, brasG, brasD, jambeG, jambeD, pan } = heros.userData;
+  joueur.tempsCourse += dt * 13;
+  const t = joueur.tempsCourse;
+
+  if (joueur.auSol) {
+    const balance = Math.sin(t) * 0.9;
+    jambeG.rotation.x = balance;
+    jambeD.rotation.x = -balance;
+    brasG.rotation.x = -balance;
+    brasD.rotation.x = balance;
+    corps.position.y = Math.abs(Math.cos(t)) * 0.12;
+  } else {
+    // Pose de saut : jambes repliées, bras en l'air
+    jambeG.rotation.x = THREE.MathUtils.lerp(jambeG.rotation.x, -0.9, 0.2);
+    jambeD.rotation.x = THREE.MathUtils.lerp(jambeD.rotation.x, 0.4, 0.2);
+    brasG.rotation.x = THREE.MathUtils.lerp(brasG.rotation.x, -2.6, 0.2);
+    brasD.rotation.x = THREE.MathUtils.lerp(brasD.rotation.x, -2.6, 0.2);
+    corps.position.y = 0;
+  }
+  // Inclinaison dans les virages + légère penche en avant
+  corps.rotation.z = THREE.MathUtils.clamp(-ecart * 0.25, -0.4, 0.4);
+  corps.rotation.y = THREE.MathUtils.clamp(-ecart * 0.3, -0.5, 0.5);
+  corps.rotation.x = -0.12;
+  pan.rotation.y = Math.sin(t * 0.7) * 0.3;
+
+  heros.position.set(joueur.x, joueur.y, 0);
+
+  // Ombre au sol : rétrécit quand on monte
+  ombreSol.position.x = joueur.x;
+  const s = 1 / (1 + joueur.y * 0.35);
+  ombreSol.scale.setScalar(s);
+  ombreSol.material.opacity = 0.25 * s;
+}
+
+function mettreAJourCamera(dt) {
+  // La caméra suit doucement le héros sur le côté et un peu en hauteur
+  const k = 1 - Math.exp(-4 * dt);
+  camera.position.x += (joueur.x * 0.6 - camera.position.x) * k;
+  camera.position.y += (4.2 + joueur.y * 0.3 - camera.position.y) * k;
+  camera.lookAt(joueur.x * 0.4, 1.2 + joueur.y * 0.2, -6);
+
+  soleil.position.set(joueur.x + 6, 12, 6);
+  soleil.target.position.set(joueur.x, 0, 0);
+}
+
+const horloge = new THREE.Clock();
+function boucle() {
+  const dt = Math.min(horloge.getDelta(), 1 / 20); // évite les grands sauts si l'onglet était en pause
+  avancerPiste(dt);
+  mettreAJourJoueur(dt);
+  mettreAJourCamera(dt);
+  rendu.render(scene, camera);
+}
+rendu.setAnimationLoop(boucle);
+
+// ---------------------------------------------------------------------------
+// Adaptation à la taille de la fenêtre
+// ---------------------------------------------------------------------------
+function redimensionner() {
+  const l = window.innerWidth;
+  const h = window.innerHeight;
+  camera.aspect = l / h;
+  // En mode portrait, on élargit le champ de vision pour garder les 3 couloirs visibles
+  camera.fov = camera.aspect < 1 ? 60 + (1 - camera.aspect) * 30 : 60;
+  camera.updateProjectionMatrix();
+  rendu.setSize(l, h);
+}
+window.addEventListener('resize', redimensionner);
+redimensionner();
+
+window.__jeuDemarre = true;
+// Accès pratique pour le débogage / les tests dans la console
+window.__jeu = { joueur, changerCouloir, sauter };

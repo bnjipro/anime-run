@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Anime Run</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- Three.js chargé depuis un CDN via une import map (aucune installation) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="aide">
+    <span>← → changer de couloir</span>
+    <span>Espace / ↑ sauter</span>
+  </div>
+  <div id="erreur" hidden>
+    Le jeu n'a pas pu démarrer.<br>
+    Lance-le via un petit serveur local (voir CLAUDE.md) :<br>
+    <code>python3 -m http.server 8000</code>
+  </div>
+  <script type="module" src="jeu.js"></script>
+  <script>
+    // Si le module ne démarre pas (ex. ouverture en file://), afficher une aide.
+    setTimeout(function () {
+      if (!window.__jeuDemarre) document.getElementById('erreur').hidden = false;
+    }, 3000);
+  </script>
+</body>
+</html>
