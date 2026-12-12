@@ -66,6 +66,25 @@
   </dialog>
   <div id="annonce" role="status" hidden></div>
 
+  <!-- Réglages (gérés par reglages.js) -->
+  <dialog id="ecranReglages" class="panneau" aria-labelledby="titreReglages">
+    <h2 id="titreReglages">⚙️ Réglages</h2>
+    <label class="reglage"><span>🎵 Musique</span><output id="valeur-musique"></output>
+      <input type="range" name="musique" min="0" max="100" step="5"></label>
+    <label class="reglage"><span>🔔 Effets</span><output id="valeur-effets"></output>
+      <input type="range" name="effets" min="0" max="100" step="5"></label>
+    <label class="reglage"><span>👆 Sensibilité tactile</span><output id="valeur-sensibilite"></output>
+      <input type="range" name="sensibilite" min="1" max="5" step="1"></label>
+    <p class="legende">Qualité graphique</p>
+    <div id="choixQualite" class="cartes quatre" role="group" aria-label="Qualité graphique">
+      <button type="button" class="carte" data-choix="auto"><b>Auto</b><small>S'adapte</small></button>
+      <button type="button" class="carte" data-choix="basse"><b>Basse</b><small>Vieux téléphone</small></button>
+      <button type="button" class="carte" data-choix="moyenne"><b>Moyenne</b><small>Équilibrée</small></button>
+      <button type="button" class="carte" data-choix="haute"><b>Haute</b><small>La plus belle</small></button>
+    </div>
+    <button id="fermerReglages" class="bouton principal" type="button">OK</button>
+  </dialog>
+
   <!-- Avant une course : choix de la piste et de la difficulté (rempli par course.js) -->
   <dialog id="ecranPreparation" class="panneau" aria-labelledby="titrePreparation">
     <h2 id="titrePreparation">🏁 Course</h2>
@@ -118,6 +137,7 @@
       <div class="menu-bas">
         <button class="petit bouton-boutique" type="button"><span class="icone">🎨</span>Boutique</button>
         <button class="petit bouton-classement" type="button"><span class="icone">🏆</span>Classement</button>
+        <button class="petit bouton-reglages" type="button"><span class="icone">⚙️</span>Réglages</button>
       </div>
     </nav>
   </div>

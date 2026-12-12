@@ -112,6 +112,8 @@ function fusionner(groupe) {
     if (couleurs) geo.setAttribute('color', new THREE.BufferAttribute(couleurs, 3));
     const mesh = new THREE.Mesh(geo, genre === 'contour' ? o.materiauContour : materiauFusion(genre));
     mesh.castShadow = ombre;
+    if (genre === 'contour') mesh.visible = contoursVisibles;
+    mesh.userData.contour = genre === 'contour';
     mesh.receiveShadow = genre === 'toon';
     resultat.add(mesh);
   }
@@ -575,6 +577,15 @@ export function choisirPiste(nom) {
   materiau.color.setHex(piste.nuage[0]);
   materiau.emissive.setHex(piste.nuage[1]);
   return piste;
+}
+
+// Traits noirs du décor, retirés en qualité basse
+let contoursVisibles = true;
+export function montrerContours(visibles) {
+  contoursVisibles = visibles;
+  for (const { segments } of Object.values(decors)) {
+    for (const seg of segments) for (const m of seg.children) if (m.userData.contour) m.visible = visibles;
+  }
 }
 
 export const pisteActuelle = () => actuelle.piste;

@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { preparer as preparerSon, activer as activerSon, basculerMuet, estMuet, sons, musique } from './son.js';
 import { preparerEnvoi } from './classement.js';
 import { couleursEquipees, remplirTirelire, installerBoutique } from './boutique.js';
-import { installerDecor, choisirPiste, pisteActuelle, animerDecorLointain, avancerPiste } from './decor.js';
+import { installerDecor, choisirPiste, pisteActuelle, animerDecorLointain, avancerPiste, montrerContours } from './decor.js';
+import { reglages, surReglage, seuilGlisse, QUALITES } from './reglages.js';
 import { installerMissions, progresser, atteindre, faireLePoint, debogageMissions } from './missions.js';
 import * as course from './course.js';
 
@@ -48,8 +49,8 @@ const DASH_RECHARGE = 10;           // secondes avant de pouvoir recommencer
 const DASH_MULTIPLICATEUR = 1.6;    // vitesse × 1,6 pendant le dash
 
 // Contrôles tactiles
-const SEUIL_GLISSE = 45;            // pixels à parcourir pour déclencher une action (plus petit = plus sensible)
-const SEUIL_TOUCHER = 28;           // au-delà, un glissé trop court n'est plus pris pour un toucher (saut)
+// (la distance à parcourir dépend du réglage de sensibilité : voir seuilGlisse dans reglages.js)
+const PART_TOUCHER = 0.6;           // au-delà de cette part du seuil, un glissé trop court n'est plus pris pour un toucher (saut)
 const DELAI_COULOIR = 150;          // ms minimum entre deux changements de couloir au doigt
 const VITESSE_GESTE_VIF = 0.6;      // pixels par ms : au-dessus, c'est encore le même geste rapide
 
@@ -81,8 +82,8 @@ const auHasard = (liste) => liste[Math.floor(Math.random() * liste.length)];
 // ---------------------------------------------------------------------------
 // Rendu, scène, caméra
 // ---------------------------------------------------------------------------
-const rendu = new THREE.WebGLRenderer({ antialias: true });
-rendu.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// L'anticrénelage ne peut se choisir qu'à la création : en qualité basse, il change au prochain chargement
+const rendu = new THREE.WebGLRenderer({ antialias: reglages.qualite !== 'basse', powerPreference: 'high-performance' });
 rendu.setSize(window.innerWidth, window.innerHeight);
 rendu.shadowMap.enabled = true;
 rendu.shadowMap.type = THREE.PCFShadowMap;
@@ -101,8 +102,6 @@ const lumiereAmbiante = new THREE.HemisphereLight();
 scene.add(lumiereAmbiante);
 const soleil = new THREE.DirectionalLight();
 soleil.position.set(6, 12, 6);
-soleil.castShadow = true;
-soleil.shadow.mapSize.set(1024, 1024);
 soleil.shadow.camera.left = -8;
 soleil.shadow.camera.right = 8;
 soleil.shadow.camera.top = 8;
@@ -369,7 +368,7 @@ for (let i = 0; i < NB_PETALES; i++) {
 function animerPetales(dt, dz) {
   const { taille, chute, tourne } = pisteActuelle().flocons;
   factice.scale.set(taille[0], taille[1], 1);
-  for (let i = 0; i < NB_PETALES; i++) {
+  for (let i = 0; i < petales.count; i++) {
     const p = etatPetales[i];
     p.phase += dt * p.tourne;
     p.y -= p.chute * chute * dt;
@@ -1224,7 +1223,7 @@ window.addEventListener('pointerdown', () => activerSon());
 window.addEventListener('pointerup', () => activerSon()); // au doigt, c'est le relâchement qui autorise le son
 
 // Tactile : glisser ← / → = couloir, glisser ↑ ou toucher = sauter, glisser ↓ = Dash.
-// Dès qu'un doigt s'éloigne de SEUIL_GLISSE pixels de son point de départ, on agit et sa
+// Dès qu'un doigt s'éloigne de seuilGlisse() pixels de son point de départ, on agit et sa
 // position devient le nouveau départ : on peut enchaîner les glissés sans lever le doigt.
 // Un geste vif ne change que d'un couloir : après un changement, la suite du mouvement dans
 // le même sens est ignorée (geste.sens) pendant DELAI_COULOIR, puis tant que le doigt n'a
@@ -1274,7 +1273,7 @@ window.addEventListener('touchmove', (e) => {
       continue;
     }
 
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < SEUIL_GLISSE) continue;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < seuilGlisse()) continue;
     geste.aGlisse = true;
     if (horizontal) {
       if (!delaiPasse) continue; // le mouvement reste en attente jusqu'à la fin du délai
@@ -1296,7 +1295,7 @@ window.addEventListener('touchend', (e) => {
     // Simple toucher (ou petit glissé vers le haut) = saut ; un glissé trop court ne fait rien
     const dx = Math.abs(doigt.clientX - geste.x);
     const dy = doigt.clientY - geste.y;
-    if (Math.max(dx, Math.abs(dy)) < SEUIL_TOUCHER || -dy > dx) sauter();
+    if (Math.max(dx, Math.abs(dy)) < Math.max(14, seuilGlisse() * PART_TOUCHER) || -dy > dx) sauter();
   }
 });
 window.addEventListener('touchcancel', (e) => {
@@ -1518,6 +1517,23 @@ function boucle() {
 // ---------------------------------------------------------------------------
 // Adaptation à la taille de la fenêtre
 // ---------------------------------------------------------------------------
+// Applique une entrée de QUALITES (réglage du joueur ; « auto » commence par la plus belle)
+function appliquerQualite(nom) {
+  const { densite, ombres, flocons, contours } = QUALITES[nom];
+  rendu.setPixelRatio(Math.min(window.devicePixelRatio, densite));
+  soleil.castShadow = ombres > 0;
+  if (ombres > 0 && soleil.shadow.mapSize.x !== ombres) {
+    soleil.shadow.mapSize.set(ombres, ombres);
+    soleil.shadow.map?.dispose(); // recréée à la bonne taille à l'image suivante
+    soleil.shadow.map = null;
+  }
+  petales.count = Math.round(NB_PETALES * flocons);
+  montrerContours(contours);
+}
+const qualiteChoisie = () => (reglages.qualite === 'auto' ? 'haute' : reglages.qualite);
+appliquerQualite(qualiteChoisie());
+surReglage('qualite', () => appliquerQualite(qualiteChoisie()));
+
 let fovBase = 60;
 function redimensionner() {
   const l = window.innerWidth;
@@ -1563,4 +1579,4 @@ afficherMenu();
 
 window.__jeuDemarre = true;
 // Accès pratique pour le débogage / les tests dans la console
-window.__jeu = { joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel, course: course.debogage, missions: debogageMissions };
+window.__jeu = { rendu, reglages, soleil, joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel, course: course.debogage, missions: debogageMissions };

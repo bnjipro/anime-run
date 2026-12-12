@@ -5,14 +5,19 @@
 // appeler activer() dans un gestionnaire de touche ou de clic. preparer() crée le
 // contexte (en veille) dès le chargement, car son ouverture bloque la page ~0,1 s.
 
+import { reglages, surReglage } from './reglages.js';
+
 // ---------------------------------------------------------------------------
 // Réglages
 // ---------------------------------------------------------------------------
 const VOLUME_GENERAL = 0.6;
-const VOLUME_EFFETS = 0.7;
-const VOLUME_MUSIQUE = 0.22;
+const VOLUME_EFFETS = 0.95;
+const VOLUME_MUSIQUE = 0.3;
 const TEMPO = 150;                       // battements par minute
 const CLE_MUET = 'animeRun.muet';
+// Ces volumes sont ceux des curseurs au maximum (voir reglages.js)
+const volumeEffets = () => VOLUME_EFFETS * (reglages.effets / 100) ** 1.5; // l'oreille n'est pas linéaire
+const volumeMusique = () => VOLUME_MUSIQUE * (reglages.musique / 100) ** 1.5;
 
 // ---------------------------------------------------------------------------
 // Contexte audio et bus de mixage (créés au chargement, réveillés au premier geste)
@@ -44,7 +49,7 @@ export function preparer() {
   compresseur.threshold.value = -12;
   general.connect(compresseur).connect(ctx.destination);
   busEffets = ctx.createGain();
-  busEffets.gain.value = VOLUME_EFFETS;
+  busEffets.gain.value = volumeEffets();
   busEffets.connect(general);
   busMusique = ctx.createGain();
   busMusique.gain.value = 0;
@@ -265,8 +270,10 @@ function planifierPas(t, i) {
 export const musique = {
   demarrer() {
     if (!ctx) return;
+    clearTimeout(finExtrait); // une partie commence pendant l'extrait des réglages
+    finExtrait = null;
     busMusique.gain.cancelScheduledValues(ctx.currentTime);
-    busMusique.gain.setTargetAtTime(VOLUME_MUSIQUE, ctx.currentTime, 0.1);
+    busMusique.gain.setTargetAtTime(volumeMusique(), ctx.currentTime, 0.1);
     if (minuteurMusique) return;
     pas = 0;
     prochainTemps = ctx.currentTime + 0.25; // laisse le jingle de départ se finir
@@ -287,3 +294,24 @@ export const musique = {
     busMusique.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
   },
 };
+
+// ---------------------------------------------------------------------------
+// Curseurs de volume : on entend tout de suite le résultat
+// ---------------------------------------------------------------------------
+surReglage('effets', () => {
+  if (!ctx) return;
+  busEffets.gain.setTargetAtTime(volumeEffets(), ctx.currentTime, 0.02);
+  sons.piece();
+});
+
+let finExtrait = null; // hors d'une partie, quelques secondes de musique pour juger du volume
+surReglage('musique', () => {
+  if (!ctx) return;
+  if (minuteurMusique && !finExtrait) { // en pleine partie
+    busMusique.gain.setTargetAtTime(volumeMusique(), ctx.currentTime, 0.05);
+    return;
+  }
+  clearTimeout(finExtrait);
+  musique.demarrer();
+  finExtrait = setTimeout(musique.arreter, 2500);
+});
