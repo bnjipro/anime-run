@@ -658,6 +658,25 @@ dialog.panneau h2 {
 }
 
 /* --- Menu principal --- */
+/* Tant que jeu.js n'est pas prêt, les boutons ne marcheraient pas : on les cache */
+body:not([data-etat]) #menu,
+body:not([data-etat]) .barre,
+body:not([data-etat]) #boutonSon,
+body[data-etat] #chargement {
+  display: none;
+}
+
+#chargement {
+  padding: 8px 22px;
+  border: 3px solid #1b1b2f;
+  border-radius: 999px;
+  background: #fff;
+  color: #1b1b2f;
+  font-size: 24px;
+  box-shadow: 4px 4px 0 #1b1b2f;
+  animation: pret 1s ease-in-out infinite;
+}
+
 #ecranDepart {
   --marge: clamp(16px, 4vw, 56px);
   align-items: flex-start;

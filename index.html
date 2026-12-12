@@ -9,16 +9,31 @@
   <!-- Police style manga (Google Fonts) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bangers&display=swap">
-  <link rel="stylesheet" href="style.css">
-  <!-- Three.js chargé depuis un CDN via une import map (aucune installation) -->
+  <!-- La police ne retarde pas l'affichage : elle remplace celle de secours quand elle arrive -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bangers&display=swap" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="style.css" fetchpriority="high">
+  <!-- Three.js (version compressée) chargé depuis un CDN via une import map (aucune installation) -->
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"
       }
     }
   </script>
+  <!-- Tout est demandé dès le début, au lieu d'être découvert fichier après fichier.
+       Un nouveau fichier .js est à ajouter ici (ce n'est qu'une accélération). -->
+  <link rel="modulepreload" fetchpriority="low" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js">
+  <link rel="modulepreload" fetchpriority="low" href="jeu.js">
+  <link rel="modulepreload" fetchpriority="low" href="classement.js">
+  <link rel="modulepreload" fetchpriority="low" href="boutique.js">
+  <link rel="modulepreload" fetchpriority="low" href="son.js">
+  <link rel="modulepreload" fetchpriority="low" href="decor.js">
+  <link rel="modulepreload" fetchpriority="low" href="fusion.js">
+  <link rel="modulepreload" fetchpriority="low" href="reglages.js">
+  <link rel="modulepreload" fetchpriority="low" href="tutoriel.js">
+  <link rel="modulepreload" fetchpriority="low" href="missions.js">
+  <link rel="modulepreload" fetchpriority="low" href="course.js">
+  <link rel="modulepreload" fetchpriority="low" href="stockage.js">
 </head>
 <body>
   <!-- Lignes de vitesse (dessinées par jeu.js) et flash blanc du Game Over -->
@@ -137,6 +152,7 @@
       <button class="bulle" id="boutonMissions" type="button">🎯 Missions <b id="compteMissions">0/3</b></button>
     </div>
     <h1 aria-label="Anime Run"><span class="lettres" aria-hidden="true"><span style="--i:0">A</span><span style="--i:1">n</span><span style="--i:2">i</span><span style="--i:3">m</span><span style="--i:4">e</span><i></i><span style="--i:6">R</span><span style="--i:7">u</span><span style="--i:8">n</span></span></h1>
+    <p id="chargement">Chargement…</p>
     <nav id="menu" aria-label="Menu principal">
       <button class="mode infini" id="boutonInfini" type="button">
         <span class="icone">∞</span>

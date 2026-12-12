@@ -4,6 +4,7 @@
 // garnit un morceau de piste + une fonction « horizon » pour le décor lointain. Chaque décor est
 // construit à sa première utilisation, puis gardé.
 import * as THREE from 'three';
+import { fusionner } from './fusion.js';
 
 // ---------------------------------------------------------------------------
 // Réglages
@@ -55,70 +56,6 @@ let o = null;                       // outils prêtés par jeu.js
 let largeurPiste = 0;
 let actuelle = null;                // décor affiché : { nom, piste, segments, fond, mobiles }
 const decors = {};
-
-// ---------------------------------------------------------------------------
-// Fusion : tout ce qui est fixe dans un morceau de piste devient 3 ou 4 objets seulement, avec la
-// couleur inscrite dans chaque sommet. C'est ce qui coûte le plus cher sur un téléphone.
-// ---------------------------------------------------------------------------
-const materiauxFusion = {};
-
-function materiauFusion(genre) {
-  materiauxFusion[genre] ??= genre === 'uni'
-    ? new THREE.MeshBasicMaterial({ vertexColors: true })
-    : new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: o.degradeToon });
-  return materiauxFusion[genre];
-}
-
-function fusionner(groupe) {
-  groupe.updateMatrixWorld(true);
-  const inverse = groupe.matrixWorld.clone().invert();
-  const lots = new Map();
-  groupe.traverse((m) => {
-    if (!m.isMesh) return;
-    const contour = m.material === o.materiauContour;
-    const genre = contour ? 'contour' : m.material.isMeshBasicMaterial ? 'uni' : 'toon';
-    const cle = genre + (contour ? '' : m.castShadow);
-    if (!lots.has(cle)) lots.set(cle, { genre, ombre: !contour && m.castShadow, meshes: [], sommets: 0 });
-    const lot = lots.get(cle);
-    const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry;
-    lot.meshes.push({ m, geo });
-    lot.sommets += geo.attributes.position.count;
-  });
-
-  const resultat = new THREE.Group();
-  const v = new THREE.Vector3();
-  const matrice = new THREE.Matrix4();
-  const normale = new THREE.Matrix3();
-  for (const { genre, ombre, meshes, sommets } of lots.values()) {
-    const positions = new Float32Array(sommets * 3);
-    const normales = genre === 'toon' ? new Float32Array(sommets * 3) : null;
-    const couleurs = genre === 'contour' ? null : new Float32Array(sommets * 3);
-    let i = 0;
-    for (const { m, geo } of meshes) {
-      matrice.multiplyMatrices(inverse, m.matrixWorld);
-      normale.getNormalMatrix(matrice);
-      const { r, g, b } = m.material.color;
-      const { position, normal } = geo.attributes;
-      for (let k = 0; k < position.count; k++, i += 3) {
-        v.fromBufferAttribute(position, k).applyMatrix4(matrice).toArray(positions, i);
-        if (normales) v.fromBufferAttribute(normal, k).applyMatrix3(normale).normalize().toArray(normales, i);
-        if (couleurs) couleurs.set([r, g, b], i);
-      }
-      if (geo !== m.geometry) geo.dispose();
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    if (normales) geo.setAttribute('normal', new THREE.BufferAttribute(normales, 3));
-    if (couleurs) geo.setAttribute('color', new THREE.BufferAttribute(couleurs, 3));
-    const mesh = new THREE.Mesh(geo, genre === 'contour' ? o.materiauContour : materiauFusion(genre));
-    mesh.castShadow = ombre;
-    if (genre === 'contour') mesh.visible = contoursVisibles;
-    mesh.userData.contour = genre === 'contour';
-    mesh.receiveShadow = genre === 'toon';
-    resultat.add(mesh);
-  }
-  return resultat;
-}
 
 // ---------------------------------------------------------------------------
 // Petites pièces de décor
@@ -350,7 +287,11 @@ function creerSegment(piste, index) {
     seg.add(poser(bas, cote * (largeurPiste / 2 + 0.35 + largeurSol / 2), -0.3 + (largeurSol === 10 ? 0.12 : 0), 0));
     piste.border(seg, cote, index);
   }
-  return fusionner(seg);
+  // Un morceau de piste est fixe : il devient 3 ou 4 objets seulement
+  const resultat = new THREE.Group();
+  resultat.add(...fusionner(seg));
+  for (const m of resultat.children) if (m.userData.contour) m.visible = contoursVisibles;
+  return resultat;
 }
 
 // ---------------------------------------------------------------------------

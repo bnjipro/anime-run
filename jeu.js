@@ -3,11 +3,13 @@ import * as THREE from 'three';
 import { preparer as preparerSon, activer as activerSon, basculerMuet, estMuet, sons, musique } from './son.js';
 import { preparerEnvoi } from './classement.js';
 import { couleursEquipees, remplirTirelire, installerBoutique } from './boutique.js';
+import { installerFusion, compacter, recolorer } from './fusion.js';
 import { installerDecor, choisirPiste, pisteActuelle, animerDecorLointain, avancerPiste, montrerContours } from './decor.js';
 import { reglages, surReglage, seuilGlisse, QUALITES } from './reglages.js';
 import { lancerTutoriel, tutorielActif, tutorielAFaire, oublierTutoriel, fermerTutoriel, signaler } from './tutoriel.js';
 import { installerMissions, progresser, atteindre, faireLePoint, debogageMissions } from './missions.js';
 import * as course from './course.js';
+import { lire, ecrire } from './stockage.js';
 
 // ---------------------------------------------------------------------------
 // Réglages
@@ -153,7 +155,8 @@ function bloc(l, h, p, couleur, contour = true) {
 }
 
 function boule(r, couleur, contour = true) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), toon(couleur));
+  const detail = r < 0.15 ? 5 : r < 0.4 ? 8 : 11; // inutile de détailler ce qui est minuscule
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, detail * 2, detail + 2), toon(couleur));
   m.castShadow = true;
   return contour ? avecContour(m, 0.05) : m;
 }
@@ -162,7 +165,8 @@ function boule(r, couleur, contour = true) {
 // Décor : ciel, horizon et piste (voir decor.js)
 // ---------------------------------------------------------------------------
 const largeurPiste = LARGEUR_COULOIR * 3 + 0.6;
-installerDecor({ scene, camera, toon, bloc, boule, avecContour, degradeToon, materiauContour, largeurPiste, LARGEUR_COULOIR });
+installerFusion({ materiauContour, degradeToon });
+installerDecor({ scene, camera, toon, bloc, boule, avecContour, degradeToon, largeurPiste, LARGEUR_COULOIR });
 
 function changerPiste(nom) {
   const { ambiante, directe, flocons } = choisirPiste(nom);
@@ -218,7 +222,8 @@ function creerHeros(couleurs) {
   const col = bloc(0.9, 0.18, 0.6, echarpe);
   col.position.y = 1.75;
   corps.add(col);
-  const pan = bloc(0.22, 0.12, 0.7, echarpe);
+  const pan = new THREE.Group();
+  pan.add(bloc(0.22, 0.12, 0.7, echarpe));
   pan.position.set(0.25, 1.72, 0.55);
   corps.add(pan);
 
@@ -309,7 +314,14 @@ function creerHeros(couleurs) {
     jambe.add(laniere);
   }
 
-  heros.userData = { corps, brasG, brasD, jambeG, jambeD, pan, materiaux };
+  // Chaque partie articulée devient 2 objets (couleurs et traits noirs) au lieu d'une dizaine
+  const parties = new Set([corps, tete, brasG, brasD, jambeG, jambeD, pan]);
+  for (const partie of parties) compacter(partie, parties);
+  for (const m of tete.children) m.receiveShadow = false; // sinon les cheveux zèbrent le visage
+  const colores = [];
+  heros.traverse((m) => { if (m.userData.plages) colores.push(m); });
+
+  heros.userData = { corps, tete, brasG, brasD, jambeG, jambeD, pan, materiaux, colores };
   return heros;
 }
 
@@ -317,6 +329,7 @@ function colorerHeros(heros, couleurs) {
   for (const [partie, couleur] of Object.entries(couleurs)) {
     heros.userData.materiaux[partie].color.setHex(couleur);
   }
+  heros.userData.colores.forEach(recolorer);
 }
 
 const heros = creerHeros(couleursEquipees());
@@ -644,9 +657,7 @@ function fabriquerBonus(type) {
 function fabriquer(type) {
   if (TYPES_BONUS.includes(type)) return fabriquerBonus(type);
   if (type === 'piece') {
-    const m = new THREE.Mesh(geoPiece, materiauPiece);
-    m.castShadow = true;
-    avecContour(m, 0.04);
+    const m = new THREE.Object3D(); // un simple repère : le dessin est fait par dessinerPieces
     m.userData = { type, aRamasser: true, demiX: 0.45, demiZ: 0.45 };
     return m;
   }
@@ -679,7 +690,42 @@ function fabriquer(type) {
     g.add(bande);
     g.userData = { type, demiX: larg / 2, hauteur: HAUTEUR_BLOC, demiZ: 0.5 };
   }
+  const { userData } = g;
+  compacter(g);
+  g.userData = userData;
   return g;
+}
+
+// Toutes les pièces de la piste sont dessinées en une fois (et leurs contours aussi)
+const NB_PIECES_MAX = 120;
+const piecesDessinees = [materiauPiece, materiauContour].map((materiau) => {
+  const lot = new THREE.InstancedMesh(geoPiece, materiau, NB_PIECES_MAX);
+  lot.frustumCulled = false;
+  lot.count = 0;
+  scene.add(lot);
+  return lot;
+});
+piecesDessinees[0].castShadow = true;
+const EPAISSEUR_CONTOUR_PIECE = 1.09;
+
+function dessinerPieces() {
+  let n = 0;
+  for (const obj of objets) {
+    if (obj.userData.type !== 'piece' || n === NB_PIECES_MAX) continue;
+    factice.position.copy(obj.position);
+    factice.rotation.copy(obj.rotation);
+    factice.scale.setScalar(1);
+    factice.updateMatrix();
+    piecesDessinees[0].setMatrixAt(n, factice.matrix);
+    factice.scale.setScalar(EPAISSEUR_CONTOUR_PIECE);
+    factice.updateMatrix();
+    piecesDessinees[1].setMatrixAt(n, factice.matrix);
+    n++;
+  }
+  for (const lot of piecesDessinees) {
+    lot.count = n;
+    lot.instanceMatrix.needsUpdate = true;
+  }
 }
 
 const reserve = { piece: [], barriere: [], bloc: [], aimant: [], bouclier: [], double: [] };
@@ -689,7 +735,7 @@ function placer(type, couloir, z, y = 0) {
   const obj = reserve[type].pop() || fabriquer(type);
   obj.position.set(couloir * LARGEUR_COULOIR, y, z);
   obj.visible = true;
-  scene.add(obj);
+  if (type !== 'piece') scene.add(obj);
   objets.push(obj);
   return obj;
 }
@@ -1011,6 +1057,7 @@ function afficherJaugesBonus() {
   for (const [type, { bulle: bulleHud, jauge }] of Object.entries(ui.bonus)) {
     // Le bouclier n'a pas de durée : sa jauge reste pleine jusqu'au choc
     const reste = type === 'bouclier' ? Number(bonus.bouclier) : bonus[type] / DUREE_BONUS[type];
+    if (reste === 0 && bulleHud.hidden) continue;
     bulleHud.hidden = reste === 0;
     bulleHud.classList.toggle('bientot-fini', type !== 'bouclier' && bonus[type] < 2);
     jauge.style.transform = `scaleX(${reste})`;
@@ -1021,25 +1068,16 @@ function scoreActuel() {
   return Math.floor(partie.distance * POINTS_PAR_UNITE) + partie.pieces * POINTS_PAR_PIECE;
 }
 
-function lireMeilleurScore() {
-  try {
-    return Number(localStorage.getItem(CLE_MEILLEUR_SCORE)) || 0;
-  } catch {
-    return 0; // stockage indisponible (navigation privée stricte, etc.)
-  }
-}
+const lireMeilleurScore = () => Number(lire(CLE_MEILLEUR_SCORE)) || 0;
 
-function ecrireMeilleurScore(score) {
-  try {
-    localStorage.setItem(CLE_MEILLEUR_SCORE, String(score));
-  } catch {
-    /* tant pis : le record ne sera pas gardé */
-  }
+// Écrire dans la page coûte cher : seulement quand la valeur change
+function ecrireTexte(element, valeur) {
+  if (element.textContent !== String(valeur)) element.textContent = valeur;
 }
 
 function afficherHud() {
-  ui.score.textContent = scoreActuel();
-  ui.pieces.textContent = partie.pieces;
+  ecrireTexte(ui.score, scoreActuel());
+  ecrireTexte(ui.pieces, partie.pieces);
   afficherJaugeDash();
   afficherJaugesBonus();
 }
@@ -1148,7 +1186,7 @@ function perdre() {
   const score = scoreActuel();
   const ancien = lireMeilleurScore();
   const record = score > ancien;
-  if (record) ecrireMeilleurScore(score);
+  if (record) ecrire(CLE_MEILLEUR_SCORE, score);
   ui.scoreFin.textContent = score;
   ui.meilleurFin.textContent = Math.max(score, ancien);
   ui.record.hidden = !record;
@@ -1543,9 +1581,11 @@ function boucle() {
   );
   dessinerLignesVitesse(dt, THREE.MathUtils.clamp(intensiteLignes, 0, 1));
 
+  dessinerPieces();
   mettreAJourCamera(dt);
   rendu.render(scene, camera);
   mesurerImages(dt);
+  adapterQualite(dt);
 }
 
 // ---------------------------------------------------------------------------
@@ -1564,9 +1604,47 @@ function appliquerQualite(nom) {
   petales.count = Math.round(NB_PETALES * flocons);
   montrerContours(contours);
 }
-const qualiteChoisie = () => (reglages.qualite === 'auto' ? 'haute' : reglages.qualite);
-appliquerQualite(qualiteChoisie());
-surReglage('qualite', () => appliquerQualite(qualiteChoisie()));
+
+// Qualité « auto » : si le jeu rame plusieurs secondes d'affilée, on descend d'un cran. Si cela n'a
+// presque rien changé (téléphone bridé à 30 images/s pour la batterie), on remonte et on n'y
+// touche plus. Le cran trouvé est gardé pour la prochaine fois.
+const CRANS = ['haute', 'moyenne', 'basse'];
+const IPS_MIN = 48;
+const CLE_CRAN = 'animeRun.qualiteAuto';
+const auto = { cran: Math.max(0, CRANS.indexOf(lire(CLE_CRAN))), temps: 0, images: 0, avant: 0, fige: false };
+
+function poserCran(cran) {
+  auto.cran = cran;
+  ecrire(CLE_CRAN, CRANS[cran]);
+  appliquerQualite(CRANS[cran]);
+}
+
+function adapterQualite(dt) {
+  if (reglages.qualite !== 'auto' || auto.fige || !partieLancee()) return;
+  if (dt >= 1 / 20) return; // onglet en pause, chargement… : pas représentatif
+  auto.temps += dt;
+  auto.images++;
+  if (auto.temps < 3) return;
+  const ipsMoyen = auto.images / auto.temps;
+  auto.temps = auto.images = 0;
+  if (auto.avant && ipsMoyen < auto.avant * 1.12) {
+    auto.fige = true;
+    poserCran(auto.cran - 1);
+  } else if (ipsMoyen < IPS_MIN && auto.cran < CRANS.length - 1) {
+    auto.avant = ipsMoyen;
+    poserCran(auto.cran + 1);
+  } else auto.avant = 0;
+}
+
+function choisirQualite() {
+  appliquerQualite(reglages.qualite === 'auto' ? CRANS[auto.cran] : reglages.qualite);
+}
+choisirQualite();
+surReglage('qualite', () => {
+  Object.assign(auto, { cran: 0, temps: 0, images: 0, avant: 0, fige: false });
+  ecrire(CLE_CRAN, '');
+  choisirQualite();
+});
 
 let fovBase = 60;
 function redimensionner() {
@@ -1613,4 +1691,4 @@ afficherMenu();
 
 window.__jeuDemarre = true;
 // Accès pratique pour le débogage / les tests dans la console
-window.__jeu = { rendu, reglages, soleil, joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel, course: course.debogage, missions: debogageMissions };
+window.__jeu = { auto, rendu, reglages, soleil, joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel, course: course.debogage, missions: debogageMissions };
