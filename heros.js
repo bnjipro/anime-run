@@ -1,6 +1,6 @@
 // Anime Run — le personnage : modèle 3D et animations (héros, rivaux, aperçu de la boutique).
 import * as THREE from 'three';
-import { compacter, recolorer } from './fusion.js';
+import { compacter } from './fusion.js';
 
 const HAUTEUR_VENTRE = 1.25;        // centre des figures en l'air
 const CADENCE = 13;                 // rapidité des foulées
@@ -14,10 +14,18 @@ export function installerHeros(outils) {
 // ---------------------------------------------------------------------------
 // Héros : personnage original fait de cubes et de sphères
 // ---------------------------------------------------------------------------
-// Chaque héros (celui du jeu, celui de la boutique) a ses propres matériaux pour les parties
-// qui changent avec le look ; les couleurs sont dans boutique.js (LOOKS).
-export function creerHeros(couleurs) {
-  const heros = new THREE.Group();
+// look : { couleurs, details } — voir LOOKS dans boutique.js pour les couleurs et les détails
+export function creerHeros(look) {
+  return habiller(new THREE.Group(), look);
+}
+
+// (Re)construit tout le personnage dans le groupe « heros » : les détails changent aussi sa forme
+export function habiller(heros, look) {
+  heros.traverse((m) => { if (m.isMesh) m.geometry.dispose(); });
+  heros.userData.aura?.material.dispose();
+  for (const enfant of [...heros.children]) if (!enfant.isSprite) heros.remove(enfant);
+  const { couleurs, details = [] } = look;
+  const avec = (detail) => details.includes(detail);
   const vrille = new THREE.Group(); // tourne autour du ventre, pour les figures en l'air
   vrille.position.y = HAUTEUR_VENTRE;
   heros.add(vrille);
@@ -26,13 +34,9 @@ export function creerHeros(couleurs) {
   vrille.add(corps);
 
   const peau = 0xffd7b5;
-  const materiaux = {};
-  for (const [partie, couleur] of Object.entries(couleurs)) {
-    materiaux[partie] = new THREE.MeshToonMaterial({ color: couleur, gradientMap: o.degradeToon });
-  }
   // haut = lycra de surf, bande = sa rayure, short = short de bain, pois = ses pois,
-  // elastique et verres = lunettes de natation
-  const { cheveux, haut, bande: rayure, short, pois, echarpe, tongs, elastique: sangle, verres } = materiaux;
+  // elastique et verres = lunettes de natation ; manches et collants sont facultatifs
+  const { cheveux, haut, bande: rayure, short, pois, echarpe, tongs, elastique: sangle, verres, manches = peau, collants = peau } = couleurs;
 
   // Buste : lycra de surf avec une bande
   const buste = o.bloc(0.8, 0.85, 0.5, haut);
@@ -72,19 +76,22 @@ export function creerHeros(couleurs) {
   const cheveuxBase = o.boule(0.52, cheveux);
   cheveuxBase.scale.set(1, 0.75, 1);
   cheveuxBase.position.set(0, 0.16, 0.05);
+  if (avec('capuche')) cheveuxBase.position.set(0, 0.23, 0.06); // une frange, le reste est sous le tissu
   tete.add(cheveuxBase);
   // Lunettes de natation relevées sur le front (élastique tout autour de la tête)
+  const natation = new THREE.Group();
+  if (!avec('capuche') && !avec('visiere')) tete.add(natation);
   const elastique = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.045, 8, 32), o.toon(sangle));
   elastique.rotation.x = Math.PI / 2 + 0.35; // plus haut devant, au niveau des verres
   elastique.position.y = 0.14;
-  tete.add(elastique);
+  natation.add(elastique);
   for (const cote of [-1, 1]) {
     const verre = o.boule(0.12, verres);
     verre.scale.set(1, 0.75, 0.5);
     verre.position.set(cote * 0.17, 0.3, -0.42);
-    tete.add(verre);
+    natation.add(verre);
   }
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < (avec('capuche') ? 0 : 5); i++) {
     const meche = o.bloc(0.22, 0.22, 0.55, cheveux);
     const a = (i / 4 - 0.5) * 1.6;
     meche.position.set(Math.sin(a) * 0.35, 0.35 + Math.cos(a) * 0.08, 0.3);
@@ -116,24 +123,24 @@ export function creerHeros(couleurs) {
   }
 
   // Membres en deux morceaux : pivot à l'épaule / à la hanche, puis au coude / au genou
-  function membre(l, haut1, haut2, x, y) {
+  function membre(l, haut1, haut2, x, y, couleur) {
     const pivot = new THREE.Group();
     pivot.position.set(x, y, 0);
-    const premier = o.bloc(l, haut1, l, peau);
+    const premier = o.bloc(l, haut1, l, couleur);
     premier.position.y = -haut1 / 2;
     const pli = new THREE.Group();
     pli.position.y = -haut1;
-    const second = o.bloc(l * 0.94, haut2, l * 0.94, peau);
+    const second = o.bloc(l * 0.94, haut2, l * 0.94, couleur);
     second.position.y = -haut2 / 2 + 0.04; // rentre un peu dans le premier : pas de trou quand ça plie
     pli.add(second);
     pivot.add(premier, pli);
     corps.add(pivot);
     return [pivot, pli];
   }
-  const [brasG, coudeG] = membre(0.24, 0.36, 0.4, -0.55, 1.65);
-  const [brasD, coudeD] = membre(0.24, 0.36, 0.4, 0.55, 1.65);
-  const [jambeG, genouG] = membre(0.28, 0.42, 0.46, -0.2, 0.88);
-  const [jambeD, genouD] = membre(0.28, 0.42, 0.46, 0.2, 0.88);
+  const [brasG, coudeG] = membre(0.24, 0.36, 0.4, -0.55, 1.65, manches);
+  const [brasD, coudeD] = membre(0.24, 0.36, 0.4, 0.55, 1.65, manches);
+  const [jambeG, genouG] = membre(0.28, 0.42, 0.46, -0.2, 0.88, collants);
+  const [jambeD, genouD] = membre(0.28, 0.42, 0.46, 0.2, 0.88, collants);
   // Manches courtes du lycra
   for (const bras of [brasG, brasD]) {
     const manche = o.bloc(0.3, 0.26, 0.3, haut);
@@ -154,24 +161,210 @@ export function creerHeros(couleurs) {
     genou.add(pied, semelle, laniere);
   }
 
+  // Détails des looks les plus chers
+  const outils = { tete, corps, couleurs, articules: {} };
+  for (const detail of details) DETAILS[detail]?.(outils);
+  const { capeHaut, capeBas, queue } = outils.articules;
+
   // Chaque partie articulée devient 2 objets (couleurs et traits noirs) au lieu d'une dizaine
-  const parties = new Set([corps, tete, brasG, brasD, jambeG, jambeD, coudeG, coudeD, genouG, genouD, pan]);
+  const parties = new Set([corps, tete, brasG, brasD, jambeG, jambeD, coudeG, coudeD, genouG, genouD, pan, capeHaut, capeBas, queue].filter(Boolean));
   for (const partie of parties) compacter(partie, parties);
   for (const m of tete.children) m.receiveShadow = false; // sinon les cheveux zèbrent le visage
-  const colores = [];
-  heros.traverse((m) => { if (m.userData.plages) colores.push(m); });
+  const aura = couleurs.aura === undefined ? null : creerAura(couleurs.aura);
+  if (aura) heros.add(aura);
 
   heros.userData = {
-    corps, vrille, tete, brasG, brasD, coudeG, coudeD, jambeG, jambeD, genouG, genouD, pan, materiaux, colores,
+    corps, vrille, tete, brasG, brasD, coudeG, coudeD, jambeG, jambeD, genouG, genouD, pan,
+    capeHaut, capeBas, queue, aura, look,
   };
   return heros;
 }
 
-export function colorerHeros(heros, couleurs) {
-  for (const [partie, couleur] of Object.entries(couleurs)) {
-    heros.userData.materiaux[partie].color.setHex(couleur);
+// ---------------------------------------------------------------------------
+// Détails des looks. Chacun ajoute ses pièces à la tête ou au corps ; ce qui bouge tout seul est
+// un groupe rangé dans « articules » et animé par animerDetails().
+// ---------------------------------------------------------------------------
+const poser = (mesh, x, y, z, rx = 0, ry = 0, rz = 0) => {
+  mesh.position.set(x, y, z);
+  mesh.rotation.set(rx, ry, rz);
+  return mesh;
+};
+const cone = (r, h, couleur, faces = 10) => o.avecContour(new THREE.Mesh(new THREE.ConeGeometry(r, h, faces), o.toon(couleur)), 0.04);
+// Couleur pure, qui a l'air de briller même à l'ombre
+const brillant = (geo, couleur) => new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: couleur }));
+
+function etoile(r, epaisseur) {
+  const forme = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+    const rayon = i % 2 ? r * 0.45 : r;
+    forme[i ? 'lineTo' : 'moveTo'](Math.cos(a) * rayon, Math.sin(a) * rayon);
   }
-  heros.userData.colores.forEach(recolorer);
+  return new THREE.ExtrudeGeometry(forme, { depth: epaisseur, bevelEnabled: false });
+}
+
+const DETAILS = {
+  oreilles({ tete, couleurs }) {
+    for (const cote of [-1, 1]) {
+      const oreille = new THREE.Group();
+      const dehors = cone(0.21, 0.5, couleurs.cheveux, 4);
+      const dedans = cone(0.12, 0.34, couleurs.oreilles, 4);
+      oreille.add(dehors, poser(dedans, 0, -0.04, -0.09), poser(cone(0.09, 0.18, couleurs.pointes, 4), 0, 0.2, 0));
+      tete.add(poser(oreille, cote * 0.31, 0.68, 0, 0.1, 0, -cote * 0.32));
+    }
+  },
+
+  queue({ corps, couleurs, articules }) {
+    const queue = new THREE.Group();
+    for (const [r, z, y, couleur] of [[0.16, 0.16, 0.02, couleurs.cheveux], [0.25, 0.42, 0.12, couleurs.cheveux], [0.27, 0.72, 0.3, couleurs.cheveux], [0.2, 0.98, 0.5, couleurs.pointes]]) {
+      queue.add(poser(o.boule(r, couleur), 0, y, z));
+    }
+    queue.add(poser(cone(0.14, 0.3, couleurs.pointes, 8), 0, 0.68, 1.1, 0.5));
+    corps.add(poser(queue, 0, 0.82, 0.22));
+    articules.queue = queue;
+  },
+
+  // Une sphère ouverte devant, avec une pointe qui retombe derrière
+  capuche({ tete, corps, couleurs }) {
+    const geo = new THREE.SphereGeometry(0.62, 22, 14, 0, Math.PI * 2, 0.98, Math.PI - 0.98);
+    geo.rotateX(-Math.PI / 2);
+    const tissu = new THREE.Mesh(geo, o.toon(couleurs.capuche));
+    tissu.castShadow = true;
+    tete.add(poser(o.avecContour(tissu, 0.05), 0, 0.06, 0.08));
+    const bord = new THREE.Mesh(new THREE.TorusGeometry(0.51, 0.055, 8, 28), o.toon(couleurs.bande));
+    tete.add(poser(bord, 0, 0.06, -0.27));
+    tete.add(poser(cone(0.3, 0.6, couleurs.capuche), 0, 0.42, 0.52, 1.05));
+    corps.add(poser(o.bloc(1, 0.26, 0.66, couleurs.capuche), 0, 1.72, 0.02));
+  },
+
+  masque({ tete, couleurs }) {
+    const tissu = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 8, 0, Math.PI * 2, 1.72, 0.95), o.toon(couleurs.masque));
+    tete.add(tissu);
+    // Deux rubans noués derrière la tête
+    for (const cote of [-1, 1]) tete.add(poser(o.bloc(0.12, 0.05, 0.75, couleurs.bande), cote * 0.14, 0.02, 0.98, 0.25, cote * 0.25));
+  },
+
+  visiere({ tete, couleurs }) {
+    const ecran = new THREE.CylinderGeometry(0.53, 0.53, 0.26, 20, 1, true, Math.PI - 1.15, 2.3);
+    tete.add(poser(brillant(ecran, couleurs.verres), 0, 0.02, 0));
+    const reflet = new THREE.CylinderGeometry(0.54, 0.54, 0.05, 20, 1, true, Math.PI - 0.9, 0.9);
+    tete.add(poser(brillant(reflet, 0xffffff), 0, 0.07, 0));
+    const monture = new THREE.TorusGeometry(0.53, 0.035, 6, 30);
+    tete.add(poser(new THREE.Mesh(monture, o.toon(couleurs.elastique)), 0, 0.17, 0, Math.PI / 2), poser(new THREE.Mesh(monture, o.toon(couleurs.elastique)), 0, -0.12, 0, Math.PI / 2));
+    for (const cote of [-1, 1]) tete.add(poser(o.boule(0.15, couleurs.elastique), cote * 0.5, 0.02, 0.04), poser(brillant(new THREE.SphereGeometry(0.08, 10, 8), couleurs.verres), cote * 0.62, 0.02, 0.04));
+  },
+
+  // Circuits lumineux dans le dos, sur les flancs et devant
+  circuits({ corps, couleurs }) {
+    const trait = (l, h, p) => brillant(new THREE.BoxGeometry(l, h, p), couleurs.circuits);
+    for (const z of [-0.27, 0.27]) {
+      corps.add(poser(trait(0.06, 0.5, 0.03), -0.2, 1.42, z), poser(trait(0.06, 0.34, 0.03), 0.2, 1.5, z));
+      corps.add(poser(trait(0.46, 0.06, 0.03), 0, 1.36, z), poser(trait(0.16, 0.16, 0.04), 0, 1.36, z));
+    }
+    for (const cote of [-1, 1]) corps.add(poser(trait(0.03, 0.06, 0.5), cote * 0.43, 1.05, 0), poser(trait(0.03, 0.06, 0.56), cote * 0.44, 0.7, 0));
+  },
+
+  // Deux pans articulés, pour qu'elle ondule ; ses motifs sont du côté de la caméra
+  cape({ corps, couleurs, articules }) {
+    const capeHaut = new THREE.Group();
+    const capeBas = new THREE.Group();
+    capeHaut.add(poser(o.bloc(0.92, 0.62, 0.07, couleurs.cape), 0, -0.3, 0));
+    capeBas.add(poser(o.bloc(1.12, 0.62, 0.07, couleurs.cape), 0, -0.3, 0));
+    capeBas.add(poser(o.bloc(1.13, 0.1, 0.08, couleurs.bande, false), 0, -0.56, 0));
+    capeHaut.add(poser(brillant(etoile(0.24, 0.03), couleurs.motif), 0, -0.34, 0.04));
+    for (const [x, y, r] of [[-0.36, -0.12, 0.07], [0.34, -0.2, 0.09], [0.1, -0.34, 0.06], [-0.16, -0.38, 0.08]]) {
+      capeBas.add(poser(brillant(etoile(r, 0.02), couleurs.motif), x, y, 0.04));
+    }
+    capeHaut.add(poser(capeBas, 0, -0.58, 0));
+    corps.add(poser(capeHaut, 0, 1.76, 0.34));
+    for (const cote of [-1, 1]) corps.add(poser(o.boule(0.1, couleurs.motif), cote * 0.36, 1.74, -0.26)); // fermoirs
+    Object.assign(articules, { capeHaut, capeBas });
+  },
+
+  cornes({ tete, couleurs }) {
+    for (const cote of [-1, 1]) {
+      tete.add(poser(cone(0.13, 0.34, couleurs.cornes, 8), cote * 0.36, 0.52, 0, 0, 0, -cote * 0.75));
+      tete.add(poser(cone(0.09, 0.36, couleurs.cornes, 8), cote * 0.52, 0.76, 0.02, 0, 0, cote * 0.12));
+    }
+  },
+
+  // Crête d'écailles, de la tête au bas du dos, et queue pointue
+  ecailles({ tete, corps, couleurs, articules }) {
+    for (const [y, z, r] of [[0.6, 0.12, 0.13], [0.42, 0.42, 0.14], [0.14, 0.55, 0.12]]) {
+      tete.add(poser(cone(r, 0.3, couleurs.cornes, 4), 0, y, z, Math.atan2(z, y)));
+    }
+    const queue = new THREE.Group();
+    for (let i = 0; i < 5; i++) {
+      const r = 0.2 - i * 0.032;
+      queue.add(poser(o.boule(r, couleurs.haut), 0, -0.02 + i * i * 0.03, 0.12 + i * 0.24));
+      if (i < 4) queue.add(poser(cone(r * 0.55, 0.2, couleurs.cornes, 4), 0, r + 0.05 + i * i * 0.03, 0.12 + i * 0.24));
+    }
+    queue.add(poser(cone(0.15, 0.36, couleurs.cornes, 4), 0, 0.58, 1.28, 1.1));
+    corps.add(poser(queue, 0, 0.8, 0.24));
+    articules.queue = queue;
+  },
+};
+
+// Halo lumineux derrière le corps (seule la face arrière de la sphère est dessinée), avec des
+// flammèches qui montent ; il s'efface vers les bords
+function creerAura(couleur) {
+  const aura = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 24, 16),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: { couleur: { value: new THREE.Color(couleur) }, temps: { value: 0 } },
+      vertexShader: /* glsl */ `
+        varying vec3 vNormale, vVue, vPos;
+        void main() {
+          vec4 p = modelViewMatrix * vec4(position, 1.0);
+          vNormale = normalMatrix * normal;
+          vVue = -p.xyz;
+          vPos = position;
+          gl_Position = projectionMatrix * p;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 couleur;
+        uniform float temps;
+        varying vec3 vNormale, vVue, vPos;
+        void main() {
+          float face = abs(dot(normalize(vNormale), normalize(vVue)));
+          float lueur = smoothstep(0.05, 0.85, face);
+          float flammes = 0.65 + 0.35 * sin(vPos.y * 9.0 - temps * 7.0 + sin(atan(vPos.x, vPos.z) * 5.0) * 1.5);
+          gl_FragColor = vec4(couleur, lueur * flammes * 0.85);
+          #include <colorspace_fragment>
+        }`,
+    }),
+  );
+  aura.scale.set(1.3, 1.9, 1.3);
+  aura.position.y = 1.45;
+  aura.renderOrder = 2;
+  return aura;
+}
+
+// Cape, queue et aura réagissent à la vitesse et aux sauts
+function animerDetails(u, p, dt, allure, nomPose) {
+  const { capeHaut, capeBas, queue, aura } = u;
+  const t = p.tempsCourse;
+  const vent = nomPose === 'course' ? 0.65 + 0.55 * allure : 0.08;
+  const chute = p.auSol === false ? borner(-p.vy * 0.08, -0.35, 0.7) : 0; // se soulève en retombant
+  const k = 1 - Math.exp(-9 * dt);
+  if (capeHaut) {
+    capeHaut.rotation.x += (-vent - chute + Math.sin(t * 0.9) * 0.1 * (0.4 + vent) - capeHaut.rotation.x) * k;
+    capeBas.rotation.x += (-vent * 0.35 + Math.sin(t * 0.9 - 1.2) * 0.28 * (0.3 + vent) - capeBas.rotation.x) * k;
+    capeHaut.rotation.z += (borner((p.ecart ?? 0) * 0.3, -0.5, 0.5) - capeHaut.rotation.z) * k;
+  }
+  if (queue) {
+    queue.rotation.y = Math.sin(t * (nomPose === 'course' ? 0.5 : 0.25)) * 0.45;
+    queue.rotation.x += (chute * 0.8 - 0.1 - queue.rotation.x) * k;
+  }
+  if (aura) {
+    aura.material.uniforms.temps.value += dt;
+    const bat = 1 + 0.04 * Math.sin(aura.material.uniforms.temps.value * 4);
+    aura.scale.set(1.3 * bat, 1.9 * bat, 1.3 * bat);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -415,5 +608,6 @@ export function animerCoureur(modele, p, dt, vitesse, nomPose = 'course', elan =
   for (const nom of ARTICULATIONS) {
     for (const a of AXES) u[nom].rotation[a] += (pose[nom][a] - u[nom].rotation[a]) * k;
   }
+  animerDetails(u, p, dt, Math.max(elan, borner((vitesse - VITESSE_REFERENCE) / 20, 0, 1)), nomPose);
   u.corps.position.y += (pose.hauteur - HAUTEUR_VENTRE - u.corps.position.y) * k;
 }

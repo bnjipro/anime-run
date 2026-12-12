@@ -22,8 +22,7 @@ function parcourir(objet, pivots, action) {
   }
 }
 
-// Renvoie les maillages fusionnés, placés comme dans « groupe ». userData.plages garde la trace de
-// qui a donné quels sommets, pour pouvoir recolorer (voir recolorer)
+// Renvoie les maillages fusionnés, placés comme dans « groupe »
 export function fusionner(groupe, pivots = new Set()) {
   groupe.updateWorldMatrix(true, true);
   const inverse = groupe.matrixWorld.clone().invert();
@@ -44,15 +43,16 @@ export function fusionner(groupe, pivots = new Set()) {
   return [...lots.values()].map(({ genre, ombre, pieces, sommets }) => {
     const positions = new Float32Array(sommets * 3);
     const normales = genre === 'toon' ? new Float32Array(sommets * 3) : null;
-    const plages = [];
+    const couleurs = genre === 'contour' ? null : new Float32Array(sommets * 3);
     let i = 0;
     for (const { m, geo } of pieces) {
       matrice.multiplyMatrices(inverse, m.matrixWorld);
       normale.getNormalMatrix(matrice);
       const { position, normal } = geo.attributes;
-      plages.push({ materiau: m.material, debut: i / 3, nombre: position.count });
+      const { r, g, b } = m.material.color;
       for (let k = 0; k < position.count; k++, i += 3) {
         v.fromBufferAttribute(position, k).applyMatrix4(matrice).toArray(positions, i);
+        if (couleurs) couleurs.set([r, g, b], i);
         if (normales) v.fromBufferAttribute(normal, k).applyMatrix3(normale).normalize().toArray(normales, i);
       }
       if (geo !== m.geometry) geo.dispose();
@@ -62,24 +62,13 @@ export function fusionner(groupe, pivots = new Set()) {
     if (normales) geo.setAttribute('normal', new THREE.BufferAttribute(normales, 3));
     const mesh = new THREE.Mesh(geo, { contour, uni, toon }[genre]);
     if (genre !== 'contour') {
-      geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(sommets * 3), 3));
-      mesh.userData.plages = plages;
-      recolorer(mesh);
+      geo.setAttribute('color', new THREE.BufferAttribute(couleurs, 3));
     }
     mesh.userData.contour = genre === 'contour';
     mesh.castShadow = ombre;
     mesh.receiveShadow = genre === 'toon';
     return mesh;
   });
-}
-
-// Recopie la couleur actuelle des matériaux d'origine dans les sommets
-export function recolorer(mesh) {
-  const { color } = mesh.geometry.attributes;
-  for (const { materiau: { color: { r, g, b } }, debut, nombre } of mesh.userData.plages) {
-    for (let k = debut; k < debut + nombre; k++) color.setXYZ(k, r, g, b);
-  }
-  color.needsUpdate = true;
 }
 
 // Remplace le contenu d'un groupe par sa version fusionnée (les pivots restent articulés)

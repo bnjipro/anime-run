@@ -521,11 +521,20 @@ dialog.panneau h2 {
 
 #nomLook {
   font-size: 26px;
+  line-height: 1;
+}
+
+/* Place toujours gardée : la liste ne bouge pas quand on change de look */
+#atoutsLook {
+  min-height: 1.2em;
+  margin-top: -6px;
+  font-size: 17px;
+  opacity: 0.75;
 }
 
 #listeLooks {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 4px;
   width: 100%;
 }
@@ -555,6 +564,12 @@ dialog.panneau h2 {
   height: 40px;
   border: 3px solid #1b1b2f;
   border-radius: 50%;
+}
+
+.vignette .pastille {
+  display: grid;
+  place-items: center;
+  font-size: 20px;
 }
 
 #actionLook {
@@ -669,7 +684,38 @@ dialog.panneau h2 {
 
   .choix {
     flex: 1;
+    gap: 6px;
     min-width: 0;
+  }
+
+  #ecranBoutique {
+    gap: 4px;
+  }
+
+  #ecranBoutique h2,
+  #nomLook {
+    font-size: 22px;
+  }
+
+  #atoutsLook {
+    font-size: 15px;
+  }
+
+  .vignette {
+    gap: 1px;
+    padding: 3px 1px;
+    font-size: 15px;
+  }
+
+  .vignette .pastille {
+    width: 32px;
+    height: 32px;
+    font-size: 15px;
+  }
+
+  #ecranBoutique .bouton {
+    padding: 4px 16px;
+    font-size: 18px;
   }
 }
 

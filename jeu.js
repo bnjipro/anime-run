@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { preparer as preparerSon, activer as activerSon, basculerMuet, estMuet, sons, musique } from './son.js';
 import { preparerEnvoi } from './classement.js';
-import { couleursEquipees, remplirTirelire, installerBoutique } from './boutique.js';
-import { installerHeros, creerHeros, colorerHeros, animerCoureur } from './heros.js';
+import { lookEquipe, remplirTirelire, installerBoutique } from './boutique.js';
+import { installerHeros, creerHeros, habiller, animerCoureur } from './heros.js';
 import { installerFusion, compacter } from './fusion.js';
 import { installerDecor, choisirPiste, pisteActuelle, animerDecorLointain, avancerPiste, montrerContours } from './decor.js';
 import { reglages, surReglage, seuilGlisse, QUALITES } from './reglages.js';
@@ -182,13 +182,16 @@ function changerPiste(nom) {
 // ---------------------------------------------------------------------------
 // Héros (modèle et animations : voir heros.js)
 // ---------------------------------------------------------------------------
-installerHeros({ bloc, boule, toon, degradeToon, FORCE_SAUT });
-const heros = creerHeros(couleursEquipees());
+installerHeros({ bloc, boule, toon, avecContour, FORCE_SAUT });
+const heros = creerHeros(lookEquipe());
 scene.add(heros);
 installerBoutique({
-  creer: () => creerHeros(couleursEquipees()),
-  colorer: colorerHeros,
-  equiper: (couleurs) => colorerHeros(heros, couleurs),
+  creer: creerHeros,
+  habiller,
+  equiper: (look) => {
+    habiller(heros, look);
+    colorerTrainee(look.trainee);
+  },
   animer: animerCoureur,
 });
 
@@ -334,13 +337,8 @@ const geoTrainee = new THREE.BufferGeometry();
 const positionsTrainee = new Float32Array(NB_POINTS_TRAINEE * 3 * 3); // 3 sommets par point
 const couleursTrainee = new Float32Array(NB_POINTS_TRAINEE * 3 * 4);
 {
-  const teintes = [new THREE.Color(0x3ee8ff), new THREE.Color(0xff4fb3), new THREE.Color(0xffe14f)];
   const indices = [];
   for (let i = 0; i < NB_POINTS_TRAINEE; i++) {
-    for (let k = 0; k < 3; k++) {
-      const c = teintes[k];
-      couleursTrainee.set([c.r, c.g, c.b, 0], (i * 3 + k) * 4);
-    }
     if (i < NB_POINTS_TRAINEE - 1) {
       for (let k = 0; k < 2; k++) {
         const a = i * 3 + k;
@@ -351,6 +349,19 @@ const couleursTrainee = new Float32Array(NB_POINTS_TRAINEE * 3 * 4);
   }
   geoTrainee.setIndex(indices);
 }
+
+// Certains looks ont leur propre traînée, visible tout le temps ; sinon, celle du Dash
+const TRAINEE_DASH = [0x3ee8ff, 0xff4fb3, 0xffe14f];
+let traineePermanente = 0; // 0 → 1
+function colorerTrainee(teintes) {
+  traineePermanente = teintes ? 0.6 : 0;
+  (teintes ?? TRAINEE_DASH).forEach((teinte, k) => {
+    const { r, g, b } = new THREE.Color(teinte);
+    for (let i = 0; i < NB_POINTS_TRAINEE; i++) couleursTrainee.set([r, g, b], (i * 3 + k) * 4);
+  });
+}
+colorerTrainee(lookEquipe().trainee);
+
 geoTrainee.setAttribute('position', new THREE.BufferAttribute(positionsTrainee, 3));
 geoTrainee.setAttribute('color', new THREE.BufferAttribute(couleursTrainee, 4));
 const trainee = new THREE.Mesh(
@@ -1337,6 +1348,18 @@ function deplacerCoureur(p, dt) {
   return true;
 }
 
+// Looks à aura : des étincelles de la même couleur s'en échappent
+let minuteurAura = 0;
+function etincellesAura(dt) {
+  const { aura } = heros.userData.look.couleurs;
+  minuteurAura -= dt;
+  if (aura === undefined || minuteurAura > 0) return;
+  minuteurAura = 0.07;
+  const a = hasard(0, Math.PI * 2);
+  emettre(geoEtincelle, Math.random() < 0.7 ? aura : 0xffffff, joueur.x + Math.cos(a) * 0.85, joueur.y + hasard(0.1, 1.8), Math.sin(a) * 0.85,
+    0, hasard(1, 2.4), hasard(0, 2), hasard(0.4, 0.8), hasard(0.6, 1.2), -0.8, 0, false);
+}
+
 // Poussière soulevée par le pied qui glisse, du côté opposé au mouvement
 let minuteurGlissade = 0;
 function gerbeGlissade(dt) {
@@ -1363,6 +1386,7 @@ function mettreAJourJoueur(dt, vitesse = vitesseEffective(), pose = partie.etat 
   if (joueur.choc > 0) joueur.trebuche = joueur.choc = Math.max(0, joueur.choc - dt / 0.7);
   animerCoureur(heros, joueur, dt, vitesse, poseMenu(pose), partie.boost);
   if (joueur.glisse > 0.5) gerbeGlissade(dt);
+  etincellesAura(dt);
   heros.position.set(joueur.x, joueur.y, 0);
   // Dans le menu, il regarde le joueur et lui fait signe de temps en temps
   heros.rotation.y = vue.menu * (Math.PI - 0.25 * vue.cote);
@@ -1488,7 +1512,7 @@ function avancer(dt) {
   animerPetales(dt, dz);
   animerBonus(dt);
   animerParticules(dt, dz);
-  animerTrainee(dt, dz, partie.boost);
+  animerTrainee(dt, dz, Math.max(partie.boost, dz > 0 ? traineePermanente : 0));
   const intensiteLignes = Math.max(
     (vitesseVue - SEUIL_LIGNES_VITESSE) / (VITESSE_MAX - SEUIL_LIGNES_VITESSE),
     partie.boost,

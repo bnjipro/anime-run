@@ -275,7 +275,7 @@ function creerMonde() {
   o.scene.add(monde.piste);
 
   monde.rivaux = RIVAUX.map((r) => {
-    const modele = o.creerHeros(r.couleurs);
+    const modele = o.creerHeros(r);
     modele.traverse((m) => { m.castShadow = false; }); // une ombre ronde suffit, et c'est plus léger
     const etiquette = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: textureTexte(r.nom, r.teinte), fog: false, depthWrite: false }),
