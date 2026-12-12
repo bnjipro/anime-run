@@ -39,7 +39,10 @@ const DASH_RECHARGE = 10;           // secondes avant de pouvoir recommencer
 const DASH_MULTIPLICATEUR = 1.6;    // vitesse × 1,6 pendant le dash
 
 // Contrôles tactiles
-const SEUIL_GLISSE = 28;            // pixels à parcourir pour déclencher une action (plus petit = plus sensible)
+const SEUIL_GLISSE = 45;            // pixels à parcourir pour déclencher une action (plus petit = plus sensible)
+const SEUIL_TOUCHER = 28;           // au-delà, un glissé trop court n'est plus pris pour un toucher (saut)
+const DELAI_COULOIR = 150;          // ms minimum entre deux changements de couloir au doigt
+const VITESSE_GESTE_VIF = 0.6;      // pixels par ms : au-dessus, c'est encore le même geste rapide
 
 // Effets visuels
 const SEUIL_LIGNES_VITESSE = 20;    // les lignes de vitesse apparaissent au-delà
@@ -1141,12 +1144,16 @@ window.addEventListener('pointerup', () => activerSon()); // au doigt, c'est le 
 // Tactile : glisser ← / → = couloir, glisser ↑ ou toucher = sauter, glisser ↓ = Dash.
 // Dès qu'un doigt s'éloigne de SEUIL_GLISSE pixels de son point de départ, on agit et sa
 // position devient le nouveau départ : on peut enchaîner les glissés sans lever le doigt.
+// Un geste vif ne change que d'un couloir : après un changement, la suite du mouvement dans
+// le même sens est ignorée (geste.sens) pendant DELAI_COULOIR, puis tant que le doigt n'a
+// pas ralenti. Repartir dans l'autre sens est possible dès la fin du délai.
 //
 // On utilise les événements « touch » et non « pointer » : sur iPhone, Safari peut annuler
 // ces derniers en plein glissé. preventDefault() (d'où passive: false) l'empêche de prendre
 // le geste pour un défilement, un zoom ou une sélection de texte.
 const gestes = new Map(); // un geste par doigt posé
 const ecouteTactile = { passive: false };
+let dernierCouloirTactile = -Infinity; // moment du dernier changement de couloir au doigt
 // Boutons, champ du pseudo, panneaux du classement et de la boutique : on laisse faire le navigateur
 const surInterface = (e) => e.target instanceof Element && e.target.closest('button, input, dialog') !== null;
 
@@ -1158,7 +1165,14 @@ window.addEventListener('touchstart', (e) => {
   if (depart) demarrer();
   if (partie.etat !== 'course') return;
   for (const doigt of e.changedTouches) {
-    gestes.set(doigt.identifier, { x: doigt.clientX, y: doigt.clientY, aGlisse: depart });
+    gestes.set(doigt.identifier, {
+      x: doigt.clientX,
+      y: doigt.clientY,
+      aGlisse: depart,
+      sens: 0, // sens du dernier changement de couloir tant que le geste vif continue
+      xAvant: doigt.clientX,
+      tAvant: e.timeStamp,
+    });
   }
 }, ecouteTactile);
 
@@ -1170,11 +1184,27 @@ window.addEventListener('touchmove', (e) => {
     if (!geste) continue;
     const dx = doigt.clientX - geste.x;
     const dy = doigt.clientY - geste.y;
+    const horizontal = Math.abs(dx) > Math.abs(dy);
+    const vitesse = Math.abs(doigt.clientX - geste.xAvant) / Math.max(1, e.timeStamp - geste.tAvant);
+    Object.assign(geste, { xAvant: doigt.clientX, tAvant: e.timeStamp });
+
+    const delaiPasse = e.timeStamp - dernierCouloirTactile >= DELAI_COULOIR;
+    if (delaiPasse && vitesse < VITESSE_GESTE_VIF) geste.sens = 0; // le doigt a ralenti : geste fini
+    if (horizontal && geste.sens !== 0 && Math.sign(dx) === geste.sens) {
+      Object.assign(geste, { x: doigt.clientX, y: doigt.clientY }); // suite du même geste : ignorée
+      continue;
+    }
+
     if (Math.max(Math.abs(dx), Math.abs(dy)) < SEUIL_GLISSE) continue;
-    if (Math.abs(dx) > Math.abs(dy)) changerCouloir(Math.sign(dx));
-    else if (dy < 0) sauter();
+    geste.aGlisse = true;
+    if (horizontal) {
+      if (!delaiPasse) continue; // le mouvement reste en attente jusqu'à la fin du délai
+      changerCouloir(Math.sign(dx));
+      dernierCouloirTactile = e.timeStamp;
+      geste.sens = Math.sign(dx);
+    } else if (dy < 0) sauter();
     else lancerDash();
-    Object.assign(geste, { x: doigt.clientX, y: doigt.clientY, aGlisse: true });
+    Object.assign(geste, { x: doigt.clientX, y: doigt.clientY });
   }
 }, ecouteTactile);
 
@@ -1183,7 +1213,11 @@ window.addEventListener('touchend', (e) => {
   for (const doigt of e.changedTouches) {
     const geste = gestes.get(doigt.identifier);
     gestes.delete(doigt.identifier);
-    if (geste && !geste.aGlisse) sauter(); // simple toucher
+    if (!geste || geste.aGlisse) continue;
+    // Simple toucher (ou petit glissé vers le haut) = saut ; un glissé trop court ne fait rien
+    const dx = Math.abs(doigt.clientX - geste.x);
+    const dy = doigt.clientY - geste.y;
+    if (Math.max(dx, Math.abs(dy)) < SEUIL_TOUCHER || -dy > dx) sauter();
   }
 });
 window.addEventListener('touchcancel', (e) => {

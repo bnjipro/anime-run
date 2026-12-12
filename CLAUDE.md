@@ -42,7 +42,9 @@ python3 -m http.server 8000
 - Tactile (doigt ou stylet, pas la souris) : glisser ← / → = couloir, glisser ↑ ou toucher =
   sauter, glisser ↓ = Dash. Dès que le doigt s'éloigne de `SEUIL_GLISSE` pixels
   du point de départ, on agit et sa position devient le nouveau départ (`gestes`) : on enchaîne
-  sans lever le doigt, et un long glissé peut traverser plusieurs couloirs. Événements `touch*`
+  sans lever le doigt. Un geste vif = un seul couloir : `DELAI_COULOIR` ms minimum entre deux
+  changements au doigt, puis la suite dans le même sens est ignorée tant que le doigt n'a pas
+  ralenti (`VITESSE_GESTE_VIF`) ; un long glissé lent traverse encore plusieurs couloirs. Événements `touch*`
   avec `passive: false` + `preventDefault()`, pas `pointer*` (Safari iOS peut les annuler).
   Les textes d'aide changent selon l'appareil (classes CSS
   `clavier` / `tactile`).
