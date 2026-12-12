@@ -23,8 +23,8 @@ Si tout te plaît : `git switch master`, `git merge nuit`, `git push`.
 ## Ce qui a été fait
 
 1. **Difficulté de la Course** : Facile, Normal, Difficile. Équilibrée en simulant des centaines de
-   courses avec un joueur-robot : un joueur moyen finit 1er environ 9 fois sur 10 en Facile, 1 fois sur
-   2 en Normal, 1 fois sur 5 en Difficile. Le 1er gagne 30, 50 ou 90 pièces.
+   courses avec un joueur-robot : un joueur moyen finit 1er environ 8 fois sur 10 en Facile, 1 fois sur
+   2 en Normal, 1 fois sur 4 en Difficile. Le 1er gagne 30, 50 ou 90 pièces.
 2. **3 pistes** : forêt de cerisiers, ville néon, plage au couchant. Chacune a son caractère : plus de
    blocs à contourner en ville, plus de barrières à sauter à la plage.
 3. **Missions du jour** : 3 défis par jour (40 à 100 pièces), les mêmes pour tout le monde.
@@ -55,7 +55,7 @@ Chrome sans fenêtre, piloté par des scripts : clavier, gestes tactiles simulé
 
 - **Essayer sur un vrai téléphone**, surtout un iPhone : Safari n'a pas pu être testé cette nuit.
 - **Écouter le son** : les tests tournaient en muet. Les volumes de départ (musique 70 %, effets 80 %)
-  sont proches d'avant, mais à vérifier à l'oreille.
+  reprennent ceux d’avant, mais à vérifier à l'oreille.
 - **L'envoi de score en ligne n'a pas été testé**, pour ne pas mettre de faux scores dans le
   classement. Seul le stockage du pseudo a changé de fichier dans cette partie.
 - **Jouer quelques vraies courses** : la difficulté est réglée sur un robot. Elle se change en haut de

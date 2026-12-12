@@ -12,7 +12,7 @@ import { reglages, surReglage } from './reglages.js';
 // ---------------------------------------------------------------------------
 const VOLUME_GENERAL = 0.6;
 const VOLUME_EFFETS = 0.95;
-const VOLUME_MUSIQUE = 0.3;
+const VOLUME_MUSIQUE = 0.375;
 const TEMPO = 150;                       // battements par minute
 const CLE_MUET = 'animeRun.muet';
 // Ces volumes sont ceux des curseurs au maximum (voir reglages.js)

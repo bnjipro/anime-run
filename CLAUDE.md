@@ -123,8 +123,8 @@ python3 -m http.server 8000
     (`elements`), mais seuls les éléments proches ont un mesh. Les mêmes obstacles servent à tous.
   - Réglages : `NIVEAUX` (facile / normal / difficile : vitesse, erreurs, gains), `PARCOURS` (dosage
     des obstacles par piste), `LONGUEUR_COURSE`, `ECART_BOITES`, `CHANCES_OBJETS` (par place).
-  - Équilibrage mesuré avec un joueur-robot « moyen » : 1er environ 9 fois sur 10 en facile, 1 sur 2
-    en normal, 1 sur 5 en difficile.
+  - Équilibrage mesuré avec un joueur-robot « moyen » : 1er environ 8 fois sur 10 en facile, 1 sur 2
+    en normal, 1 sur 4 en difficile.
   - Pas de Game Over, de pièces, de bonus ni de Dash : toucher un obstacle fait trébucher. Le turbo
     réutilise les effets du Dash (`partie.boost`). Un objet sans cible n'est pas consommé.
   - La touche Q est lue par sa lettre (`e.key`), pas son emplacement : sur AZERTY, le Q est à
