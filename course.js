@@ -6,6 +6,7 @@
 // donc un élément placé en d apparaît en z = joueur.d - d.
 import * as THREE from 'three';
 import { remplirTirelire } from './boutique.js';
+import { PISTES } from './decor.js';
 import { lire, ecrire } from './stockage.js';
 
 // ---------------------------------------------------------------------------
@@ -32,11 +33,18 @@ const NIVEAUX = {
   },
 };
 const CLE_DIFFICULTE = 'animeRun.difficulte';
+const CLE_PISTE = 'animeRun.piste';
+
+// Chaque piste a son caractère : probabilités [barrière à sauter, bloc à contourner] par couloir
+// (le décor, lui, est dans decor.js). La somme reste la même : la difficulté aussi.
+const PARCOURS = {
+  cerisiers: { obstacles: [0.35, 0.35], detail: 'Équilibrée' },
+  ville: { obstacles: [0.2, 0.5], detail: 'Il faut slalomer' },
+  plage: { obstacles: [0.5, 0.2], detail: 'Ça saute !' },
+};
 
 const VITESSE_COURSE = 22;          // mètres par seconde (2000 m ≈ 1 min 35)
 const ECART_RANGEES = [0.8, 1.35];  // temps entre deux rangées d'obstacles, en secondes
-const PROBA_BARRIERE = 0.35;
-const PROBA_BLOC = 0.35;
 
 const DUREE_TREBUCHE = 1.5;         // secondes
 const VITESSE_TREBUCHE = 0.35;      // vitesse × 0,35 en trébuchant
@@ -106,6 +114,7 @@ const borner = THREE.MathUtils.clamp;
 let o = null;                       // outils prêtés par jeu.js
 let difficulte = Object.hasOwn(NIVEAUX, lire(CLE_DIFFICULTE)) ? lire(CLE_DIFFICULTE) : 'normal';
 let niveau = NIVEAUX[difficulte];
+let nomPiste = Object.hasOwn(PARCOURS, lire(CLE_PISTE)) ? lire(CLE_PISTE) : 'cerisiers';
 let monde = null;                   // objets 3D, créés à la première course
 let phase = 'arret';                // 'arret' | 'decompte' | 'course' | 'arrivee' | 'resultats'
 let temps = 0;                      // secondes depuis le départ (négatif pendant le décompte)
@@ -118,7 +127,7 @@ let bombes = [];
 const ui = Object.fromEntries([
   'hudCourse', 'placeCourse', 'rail', 'infoCourse', 'boutonObjet', 'iconeObjet', 'decompte', 'encre',
   'ecranArrivee', 'titreArrivee', 'podium', 'quatrieme', 'piecesCourse', 'revanche', 'accueilCourse', 'boutonCourse',
-  'ecranPreparation', 'choixDifficulte', 'lancerCourse', 'fermerPreparation', 'autreCourse',
+  'ecranPreparation', 'choixDifficulte', 'choixPiste', 'lancerCourse', 'fermerPreparation', 'autreCourse',
 ].map((id) => [id, document.getElementById(id)]));
 
 function creerCoureur(nom, teinte, modele, p, d, rival) {
@@ -347,6 +356,7 @@ function eclat(couleurs, x, y, z, nombre = 16, force = 5) {
 // ---------------------------------------------------------------------------
 function creerParcours() {
   elements = [];
+  const [barriere, bloc] = PARCOURS[nomPiste].obstacles;
   let rangee = 0;
   const ajouter = (type, couloir, d) => elements.push({ type, couloir, d, rangee, brise: false, absenteJusqua: -9, mesh: null });
 
@@ -365,8 +375,8 @@ function creerParcours() {
     let pose = false;
     for (const c of autres) {
       const r = Math.random();
-      if (r > PROBA_BARRIERE + PROBA_BLOC) continue;
-      ajouter(r < PROBA_BARRIERE ? 'barriere' : 'bloc', c, d);
+      if (r > barriere + bloc) continue;
+      ajouter(r < barriere ? 'barriere' : 'bloc', c, d);
       pose = true;
     }
     if (!pose) ajouter('barriere', auHasard(autres), d);
@@ -886,16 +896,28 @@ function afficherResultats() {
 }
 
 // ---------------------------------------------------------------------------
-// Écran de préparation : choix de la difficulté
+// Écran de préparation : choix de la piste et de la difficulté
 // ---------------------------------------------------------------------------
+function cocher(cartes, choix) {
+  for (const bouton of cartes.children) {
+    bouton.setAttribute('aria-pressed', String(bouton.dataset.choix === choix));
+  }
+}
+
 function choisirDifficulte(nom) {
   difficulte = nom;
   niveau = NIVEAUX[nom];
   ecrire(CLE_DIFFICULTE, nom);
-  for (const bouton of ui.choixDifficulte.children) {
-    bouton.setAttribute('aria-pressed', String(bouton.dataset.choix === nom));
-  }
+  cocher(ui.choixDifficulte, nom);
 }
+
+function choisirPiste(nom) {
+  nomPiste = nom;
+  ecrire(CLE_PISTE, nom);
+  cocher(ui.choixPiste, nom);
+}
+
+export const pisteChoisie = () => nomPiste;
 
 function creerCarte(choix, titre, details) {
   const bouton = document.createElement('button');
@@ -919,6 +941,21 @@ function installerPreparation() {
     ui.choixDifficulte.append(bouton);
   }
   choisirDifficulte(difficulte);
+
+  const enCss = (couleur) => `#${couleur.toString(16).padStart(6, '0')}`;
+  for (const [cle, { detail }] of Object.entries(PARCOURS)) {
+    const { nom, icone, ciel, sol } = PISTES[cle];
+    const bouton = creerCarte(cle, nom, [detail]);
+    const vue = document.createElement('span'); // petite vignette : le ciel, le sol et une icône
+    vue.className = 'vue';
+    vue.textContent = icone;
+    vue.style.background = `linear-gradient(${ciel.map(enCss).join(', ')} 68%, ${enCss(sol)} 68%)`;
+    bouton.prepend(vue);
+    bouton.addEventListener('click', () => choisirPiste(cle));
+    ui.choixPiste.append(bouton);
+  }
+  choisirPiste(nomPiste);
+
   ui.lancerCourse.addEventListener('click', () => {
     ui.ecranPreparation.close();
     o.demarrer();
@@ -981,5 +1018,6 @@ export const debogage = {
   get bombes() { return bombes; },
   classement, tirerObjet, utiliserObjet, obstacleDevant, mettreAJour, LONGUEUR_COURSE, NIVEAUX,
   regler: choisirDifficulte,
+  choisirPiste,
   lancerDirect: () => o.demarrer(),
 };

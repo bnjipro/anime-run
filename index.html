@@ -57,9 +57,11 @@
     </div>
   </div>
 
-  <!-- Avant une course : choix de la difficulté (rempli par course.js) -->
+  <!-- Avant une course : choix de la piste et de la difficulté (rempli par course.js) -->
   <dialog id="ecranPreparation" class="panneau" aria-labelledby="titrePreparation">
     <h2 id="titrePreparation">🏁 Course</h2>
+    <p class="legende">Piste</p>
+    <div id="choixPiste" class="cartes" role="group" aria-label="Piste"></div>
     <p class="legende">Difficulté</p>
     <div id="choixDifficulte" class="cartes" role="group" aria-label="Difficulté"></div>
     <div class="boutons">

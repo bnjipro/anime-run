@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { preparer as preparerSon, activer as activerSon, basculerMuet, estMuet, sons, musique } from './son.js';
 import { preparerEnvoi } from './classement.js';
 import { couleursEquipees, remplirTirelire, installerBoutique } from './boutique.js';
+import { installerDecor, choisirPiste, pisteActuelle, animerDecorLointain, avancerPiste } from './decor.js';
 import * as course from './course.js';
 
 // ---------------------------------------------------------------------------
@@ -12,8 +13,6 @@ const LARGEUR_COULOIR = 2.2;        // distance entre deux couloirs
 const VITESSE_DEPART = 14;          // unités par seconde au début d'une partie
 const VITESSE_MAX = 34;             // vitesse plafond
 const ACCELERATION = 0.3;           // gain de vitesse par seconde
-const LONGUEUR_SEGMENT = 10;        // longueur d'un morceau de piste
-const NB_SEGMENTS = 14;             // morceaux recyclés en boucle
 const VITESSE_LATERALE = 12;        // réactivité du changement de couloir
 const FORCE_SAUT = 9.5;
 const GRAVITE = 28;
@@ -56,8 +55,6 @@ const VITESSE_GESTE_VIF = 0.6;      // pixels par ms : au-dessus, c'est encore l
 // Effets visuels
 const SEUIL_LIGNES_VITESSE = 20;    // les lignes de vitesse apparaissent au-delà
 const NB_PETALES = 160;             // pétales de cerisier qui tombent
-const NB_NUAGES = 9;
-const HAUTEUR_SOLEIL = 34;
 
 // Boîte de collision du héros (volontairement un peu plus petite que le dessin)
 const HEROS_DEMI_LARGEUR = 0.35;
@@ -65,25 +62,6 @@ const HEROS_HAUTEUR = 2.4;
 const HEROS_DEMI_PROFONDEUR = 0.25;
 
 const COULEURS = {
-  cielHaut: 0x3d2f7f,      // violet profond en haut
-  cielMilieu: 0xff7fae,    // rose
-  cielHorizon: 0xffb86b,   // orange près de l'horizon
-  soleil: 0xfff0b8,
-  montagneLoin: 0xc68ac9,
-  montagneProche: 0x8a5aa8,
-  neige: 0xffe3f0,
-  nuage: 0xffe8f0,
-  brume: 0xffc0a8,
-  piste: 0xffe9b8,
-  pisteAlt: 0xffd98a,
-  ligne: 0xffffff,
-  bord: 0xff4f8b,
-  herbe: 0x7fd67a,
-  tronc: 0x6b3b3b,
-  cerisier: 0xffb3d1,
-  cerisierFonce: 0xff8fbf,
-  petale: 0xffc6de,
-  fleur: 0xffe14f,
   contour: 0x1b1b2f,
   piece: 0xffc83d,
   barriere: 0xff3b3b,
@@ -110,15 +88,17 @@ rendu.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(rendu.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(COULEURS.brume, 45, 120);
+scene.fog = new THREE.Fog(0xffffff, 45, 120);
 
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 200);
 camera.position.set(0, 4.2, 7.5);
 camera.lookAt(0, 1.2, -6);
 
 // Lumières chaudes de fin de journée : une directionnelle franche + une ambiante rosée
-scene.add(new THREE.HemisphereLight(0xffe0ec, 0x8a6ac0, 1.15));
-const soleil = new THREE.DirectionalLight(0xffe2c4, 2.1);
+// (couleurs et intensités : voir PISTES dans decor.js)
+const lumiereAmbiante = new THREE.HemisphereLight();
+scene.add(lumiereAmbiante);
+const soleil = new THREE.DirectionalLight();
 soleil.position.set(6, 12, 6);
 soleil.castShadow = true;
 soleil.shadow.mapSize.set(1024, 1024);
@@ -178,237 +158,19 @@ function boule(r, couleur, contour = true) {
 }
 
 // ---------------------------------------------------------------------------
-// Décor lointain : ciel en dégradé, soleil, montagnes et nuages (suivent la caméra)
-// ---------------------------------------------------------------------------
-const decorLointain = new THREE.Group();
-scene.add(decorLointain);
-
-// Dôme de ciel : dégradé vertical calculé dans un petit shader
-const ciel = new THREE.Mesh(
-  new THREE.SphereGeometry(185, 32, 16),
-  new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    fog: false,
-    uniforms: {
-      haut: { value: new THREE.Color(COULEURS.cielHaut) },
-      milieu: { value: new THREE.Color(COULEURS.cielMilieu) },
-      horizon: { value: new THREE.Color(COULEURS.cielHorizon) },
-    },
-    vertexShader: /* glsl */ `
-      varying vec3 vDir;
-      void main() {
-        vDir = normalize(position);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform vec3 haut, milieu, horizon;
-      varying vec3 vDir;
-      void main() {
-        float h = vDir.y;
-        vec3 c = mix(horizon, milieu, smoothstep(0.0, 0.2, h));
-        c = mix(c, haut, smoothstep(0.2, 0.6, h));
-        gl_FragColor = vec4(c, 1.0);
-        #include <colorspace_fragment>
-      }`,
-  }),
-);
-ciel.renderOrder = -1;
-decorLointain.add(ciel);
-
-// Soleil couchant + halo : assez haut pour toujours dépasser des montagnes,
-// dont les pics (tirés au hasard) montent jusqu'à 46
-const disqueSoleil = new THREE.Mesh(
-  new THREE.CircleGeometry(16, 48),
-  new THREE.MeshBasicMaterial({ color: COULEURS.soleil, fog: false }),
-);
-disqueSoleil.position.set(30, HAUTEUR_SOLEIL, -172);
-const haloSoleil = new THREE.Mesh(
-  new THREE.CircleGeometry(26, 48),
-  new THREE.MeshBasicMaterial({ color: COULEURS.soleil, transparent: true, opacity: 0.3, fog: false, depthWrite: false }),
-);
-haloSoleil.position.set(30, HAUTEUR_SOLEIL, -173);
-decorLointain.add(haloSoleil, disqueSoleil);
-
-// Montagnes : silhouettes plates en aplats, deux copies côte à côte pour boucler
-const LARGEUR_CHAINE = 500;
-function creerChaine(couleur, hauteurMax, nbPics, z, neige) {
-  const groupe = new THREE.Group();
-  const forme = new THREE.Shape();
-  const pics = [];
-  forme.moveTo(-LARGEUR_CHAINE / 2, -20);
-  for (let i = 0; i <= nbPics; i++) {
-    const x = -LARGEUR_CHAINE / 2 + (i / nbPics) * LARGEUR_CHAINE;
-    // Premier et dernier pic à la même hauteur pour que la boucle soit invisible
-    const y = i === 0 || i === nbPics ? hauteurMax * 0.4 : hauteurMax * hasard(0.35, 1);
-    const xPic = i === 0 || i === nbPics ? x : x + hasard(-8, 8);
-    forme.lineTo(xPic, y);
-    pics.push([xPic, y]);
-    if (i < nbPics) forme.lineTo(x + LARGEUR_CHAINE / nbPics / 2, y * hasard(0.25, 0.5));
-  }
-  forme.lineTo(LARGEUR_CHAINE / 2, -20);
-  const geo = new THREE.ShapeGeometry(forme);
-  const mat = new THREE.MeshBasicMaterial({ color: couleur, fog: false });
-
-  // Calottes de neige (petits triangles) sur les pics les plus hauts
-  let geoNeige = null;
-  if (neige) {
-    const sommets = [];
-    for (const [x, y] of pics) {
-      if (y < hauteurMax * 0.7) continue;
-      const t = 0.18 * y;
-      sommets.push(x, y, 0.1, x - t * 0.9, y - t, 0.1, x + t * 0.9, y - t, 0.1);
-    }
-    geoNeige = new THREE.BufferGeometry();
-    geoNeige.setAttribute('position', new THREE.Float32BufferAttribute(sommets, 3));
-  }
-  const matNeige = new THREE.MeshBasicMaterial({ color: COULEURS.neige, fog: false });
-
-  for (const decalage of [0, LARGEUR_CHAINE]) {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.x = decalage;
-    groupe.add(m);
-    if (geoNeige) {
-      const n = new THREE.Mesh(geoNeige, matNeige);
-      n.position.x = decalage;
-      groupe.add(n);
-    }
-  }
-  groupe.position.z = z;
-  decorLointain.add(groupe);
-  return groupe;
-}
-const montagnes = [
-  { groupe: creerChaine(COULEURS.montagneLoin, 46, 9, -165, true), vitesse: 0.6, decal: 0 },
-  { groupe: creerChaine(COULEURS.montagneProche, 26, 13, -150, false), vitesse: 1.4, decal: 120 },
-];
-
-// Nuages : boules aplaties en toon, éclairées en rose par le couchant
-const materiauNuage = new THREE.MeshToonMaterial({
-  color: COULEURS.nuage,
-  emissive: 0x6a3550,
-  gradientMap: degradeToon,
-  fog: false,
-});
-const nuages = [];
-function creerNuage() {
-  const nuage = new THREE.Group();
-  const n = 3 + Math.floor(Math.random() * 3);
-  for (let i = 0; i < n; i++) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), materiauNuage);
-    const r = hasard(3, 6);
-    m.scale.set(r * 1.4, r * 0.75, r);
-    m.position.set((i - (n - 1) / 2) * 5 + hasard(-1, 1), hasard(-1, 1.5), hasard(-2, 2));
-    nuage.add(m);
-  }
-  nuage.position.set(hasard(-220, 220), hasard(24, 52), hasard(-160, -120));
-  nuage.userData.vitesse = hasard(1.5, 4);
-  decorLointain.add(nuage);
-  nuages.push(nuage);
-}
-for (let i = 0; i < NB_NUAGES; i++) creerNuage();
-
-function animerDecorLointain(dt, vitesse) {
-  decorLointain.position.set(camera.position.x, 0, camera.position.z);
-  // Les montagnes défilent lentement de droite à gauche (un peu plus vite quand on court)
-  for (const m of montagnes) {
-    m.decal += dt * m.vitesse * (0.4 + vitesse * 0.05);
-    m.groupe.position.x = -(m.decal % LARGEUR_CHAINE);
-  }
-  for (const nuage of nuages) {
-    nuage.position.x -= dt * nuage.userData.vitesse * (0.5 + vitesse * 0.06);
-    if (nuage.position.x < -240) nuage.position.x += 480;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Piste : segments qui avancent vers la caméra et sont recyclés à l'arrière
+// Décor : ciel, horizon et piste (voir decor.js)
 // ---------------------------------------------------------------------------
 const largeurPiste = LARGEUR_COULOIR * 3 + 0.6;
-const segments = [];
+installerDecor({ scene, camera, toon, bloc, boule, avecContour, degradeToon, materiauContour, largeurPiste, LARGEUR_COULOIR });
 
-function creerSegment(index) {
-  const seg = new THREE.Group();
-
-  // Sol de la piste (couleurs alternées pour bien voir le défilement)
-  const sol = new THREE.Mesh(
-    new THREE.BoxGeometry(largeurPiste, 0.4, LONGUEUR_SEGMENT),
-    toon(index % 2 === 0 ? COULEURS.piste : COULEURS.pisteAlt),
-  );
-  sol.position.y = -0.2;
-  sol.receiveShadow = true;
-  seg.add(sol);
-
-  // Lignes pointillées entre les couloirs
-  for (const x of [-LARGEUR_COULOIR / 2, LARGEUR_COULOIR / 2]) {
-    for (let k = 0; k < 2; k++) {
-      const trait = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 2.5), toon(COULEURS.ligne));
-      trait.position.set(x, 0.01, -LONGUEUR_SEGMENT / 4 + k * (LONGUEUR_SEGMENT / 2));
-      trait.receiveShadow = true;
-      seg.add(trait);
-    }
-  }
-
-  // Bordures roses de chaque côté
-  for (const cote of [-1, 1]) {
-    const bordure = bloc(0.35, 0.5, LONGUEUR_SEGMENT, COULEURS.bord, false);
-    bordure.position.set(cote * (largeurPiste / 2 + 0.17), 0.05, 0);
-    seg.add(bordure);
-
-    // Herbe
-    const herbe = new THREE.Mesh(new THREE.BoxGeometry(30, 0.3, LONGUEUR_SEGMENT), toon(COULEURS.herbe));
-    herbe.position.set(cote * (largeurPiste / 2 + 15.35), -0.3, 0);
-    herbe.receiveShadow = true;
-    seg.add(herbe);
-
-    // Cerisiers en fleurs : tronc + grappe de boules roses, placés un peu au hasard
-    if (Math.random() < 0.85) {
-      const arbre = new THREE.Group();
-      const tronc = bloc(0.4, 1.8, 0.4, COULEURS.tronc);
-      tronc.position.y = 0.9;
-      const branche = bloc(0.22, 1.0, 0.22, COULEURS.tronc, false);
-      branche.position.set(cote * -0.35, 1.9, 0);
-      branche.rotation.z = cote * 0.7;
-      arbre.add(tronc, branche);
-      const grappes = [[0, 2.5, 0, 1.15], [-0.85, 2.15, 0.2, 0.8], [0.8, 2.25, -0.25, 0.85], [0.1, 3.15, 0.1, 0.75]];
-      for (const [x, y, z, r] of grappes) {
-        const fleurs = boule(r * hasard(0.9, 1.15), Math.random() < 0.6 ? COULEURS.cerisier : COULEURS.cerisierFonce);
-        fleurs.position.set(x, y, z);
-        arbre.add(fleurs);
-      }
-      arbre.rotation.y = hasard(0, Math.PI * 2);
-      arbre.position.set(cote * (largeurPiste / 2 + 2.5 + Math.random() * 5), 0, (Math.random() - 0.5) * LONGUEUR_SEGMENT);
-      seg.add(arbre);
-    }
-
-    // Petites fleurs
-    for (let f = 0; f < 3; f++) {
-      const fleur = boule(0.18, f % 2 ? COULEURS.fleur : COULEURS.cerisier, false);
-      fleur.position.set(cote * (largeurPiste / 2 + 1 + Math.random() * 8), 0.05, (Math.random() - 0.5) * LONGUEUR_SEGMENT);
-      seg.add(fleur);
-    }
-  }
-
-  return seg;
-}
-
-for (let i = 0; i < NB_SEGMENTS; i++) {
-  const seg = creerSegment(i);
-  // Le premier segment couvre la zone sous la caméra, les autres partent vers l'horizon
-  seg.position.z = LONGUEUR_SEGMENT - i * LONGUEUR_SEGMENT;
-  scene.add(seg);
-  segments.push(seg);
-}
-
-function avancerPiste(dz) {
-  const limite = camera.position.z + LONGUEUR_SEGMENT; // segment entièrement derrière la caméra
-  for (const seg of segments) {
-    seg.position.z += dz;
-    if (seg.position.z - LONGUEUR_SEGMENT / 2 > limite) {
-      // On le renvoie tout au bout de la piste
-      seg.position.z -= NB_SEGMENTS * LONGUEUR_SEGMENT;
-    }
-  }
+function changerPiste(nom) {
+  const { ambiante, directe, flocons } = choisirPiste(nom);
+  lumiereAmbiante.color.setHex(ambiante[0]);
+  lumiereAmbiante.groundColor.setHex(ambiante[1]);
+  lumiereAmbiante.intensity = ambiante[2];
+  soleil.color.setHex(directe[0]);
+  soleil.intensity = directe[1];
+  petales.material.color.setHex(flocons.couleur);
 }
 
 // ---------------------------------------------------------------------------
@@ -562,12 +324,12 @@ ombreSol.position.y = 0.02;
 scene.add(ombreSol);
 
 // ---------------------------------------------------------------------------
-// Pétales de cerisier qui tombent (un seul InstancedMesh : très léger à dessiner)
+// Ce qui vole dans l'air : pétales, pluie ou poussière dorée selon la piste (un seul InstancedMesh : très léger à dessiner)
 // ---------------------------------------------------------------------------
 const geoPetale = new THREE.PlaneGeometry(0.2, 0.13);
 const petales = new THREE.InstancedMesh(
   geoPetale,
-  new THREE.MeshBasicMaterial({ color: COULEURS.petale, side: THREE.DoubleSide }),
+  new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
   NB_PETALES,
 );
 petales.frustumCulled = false; // les instances bougent partout : pas de boîte englobante fiable
@@ -592,14 +354,21 @@ for (let i = 0; i < NB_PETALES; i++) {
 }
 
 function animerPetales(dt, dz) {
+  const { taille, chute, tourne } = pisteActuelle().flocons;
+  factice.scale.set(taille[0], taille[1], 1);
   for (let i = 0; i < NB_PETALES; i++) {
     const p = etatPetales[i];
     p.phase += dt * p.tourne;
-    p.y -= p.chute * dt;
+    p.y -= p.chute * chute * dt;
     p.z += dz;
     if (p.y < 0.05 || p.z > camera.position.z + 2) replacerPetale(p, false);
-    factice.position.set(p.x + Math.sin(p.phase) * 0.6, p.y, p.z);
-    factice.rotation.set(p.phase, p.phase * 0.7, Math.cos(p.phase));
+    if (tourne) {
+      factice.position.set(p.x + Math.sin(p.phase) * 0.6, p.y, p.z);
+      factice.rotation.set(p.phase, p.phase * 0.7, Math.cos(p.phase));
+    } else {
+      factice.position.set(p.x, p.y, p.z);
+      factice.rotation.set(0, 0, 0);
+    }
     factice.updateMatrix();
     petales.setMatrixAt(i, factice.matrix);
   }
@@ -1287,6 +1056,7 @@ function demarrer() {
 // Mode Course contre 3 rivaux : même piste et même héros, mais tout le reste est dans course.js
 function demarrerRivaux() {
   if (partie.etat === 'course') return;
+  changerPiste(course.pisteChoisie());
   reinitialiser();
   viderPiste(); // course.js pose ses propres obstacles
   partie.etat = 'rivaux';
@@ -1300,6 +1070,7 @@ function demarrerRivaux() {
 function retourAccueil() {
   reinitialiser();
   viderPiste();
+  changerPiste('cerisiers');
   partie.etat = 'accueil';
   ui.depart.hidden = false;
 }
@@ -1692,6 +1463,7 @@ redimensionner();
 // Tout ce qui est lent est fait pendant le chargement, pour éviter les à-coups en jeu :
 // shaders (y compris ceux de la traînée, encore invisible) et ouverture de la sortie audio.
 // Les bonus aussi sont préparés ici (posés un instant sur la piste, puis mis en réserve).
+changerPiste('cerisiers'); // le mode infini se joue toujours dans la forêt
 for (const type of new Set(TYPES_BONUS)) placer(type, 0, 0);
 rendu.compile(scene, camera);
 rendu.initTexture(textureDouble);
