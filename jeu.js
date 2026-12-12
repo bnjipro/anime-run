@@ -233,8 +233,8 @@ function creerHeros(couleurs) {
   tete.add(cheveuxBase);
   // Lunettes de natation relevées sur le front (élastique tout autour de la tête)
   const elastique = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.045, 8, 32), toon(sangle));
-  elastique.rotation.x = Math.PI / 2 - 0.35;
-  elastique.position.y = 0.12;
+  elastique.rotation.x = Math.PI / 2 + 0.35; // plus haut devant, au niveau des verres
+  elastique.position.y = 0.14;
   tete.add(elastique);
   for (const cote of [-1, 1]) {
     const verre = boule(0.12, verres);
@@ -259,6 +259,18 @@ function creerHeros(couleurs) {
     const reflet = boule(0.035, 0xffffff, false);
     reflet.position.set(cote * 0.18 + 0.03, 0.04, -0.48);
     tete.add(reflet);
+  }
+
+  // Petit sourire et joues roses
+  const sourire = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.02, 6, 12, Math.PI), toon(0x8a2f3f));
+  sourire.rotation.z = Math.PI;
+  sourire.position.set(0, -0.17, -0.45);
+  tete.add(sourire);
+  for (const cote of [-1, 1]) {
+    const joue = boule(0.07, 0xff9d94, false);
+    joue.scale.set(1.2, 0.7, 0.3);
+    joue.position.set(cote * 0.28, -0.15, -0.38);
+    tete.add(joue);
   }
 
   // Membres avec pivot à l'épaule / à la hanche pour l'animation de course
@@ -926,6 +938,8 @@ const ui = {
   meilleurFin: document.getElementById('meilleurFin'),
   record: document.getElementById('nouveauRecord'),
   rejouer: document.getElementById('rejouer'),
+  menu: document.getElementById('menu'),
+  recordMenu: document.getElementById('recordMenu'),
   dash: document.getElementById('dash'),
   jaugeDash: document.getElementById('jaugeDash'),
   flash: document.getElementById('flash'),
@@ -1048,10 +1062,16 @@ function reinitialiser() {
   afficherHud();
 }
 
+// L'état est aussi écrit sur <body> : le CSS s'en sert pour placer le bouton son
+function changerEtat(etat) {
+  partie.etat = etat;
+  document.body.dataset.etat = etat;
+}
+
 function demarrer() {
   if (partie.etat === 'course') return;
   reinitialiser();
-  partie.etat = 'course';
+  changerEtat('course');
   sons.depart();
   musique.demarrer();
   ui.depart.hidden = true;
@@ -1066,7 +1086,7 @@ function demarrerRivaux() {
   changerPiste(course.pisteChoisie());
   reinitialiser();
   viderPiste(); // course.js pose ses propres obstacles
-  partie.etat = 'rivaux';
+  changerEtat('rivaux');
   ui.depart.hidden = true;
   ui.fin.hidden = true;
   ui.hud.hidden = true;
@@ -1078,12 +1098,20 @@ function retourAccueil() {
   reinitialiser();
   viderPiste();
   changerPiste('cerisiers');
-  partie.etat = 'accueil';
+  changerEtat('accueil');
+  ui.fin.hidden = true;
+  ui.hud.hidden = true;
+  afficherMenu();
+}
+
+function afficherMenu() {
+  const record = lireMeilleurScore();
+  if (record) ui.recordMenu.textContent = `Ton record : ${record}`;
   ui.depart.hidden = false;
 }
 
 function perdre() {
-  partie.etat = 'fin';
+  changerEtat('fin');
   partie.secousse = 0.6;
   partie.dashRestant = 0;
   annulerBonus();
@@ -1150,6 +1178,15 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     return;
   }
+  if (partie.etat === 'accueil' && ['ArrowUp', 'ArrowDown'].includes(e.code)) {
+    // Dans le menu, ↑ et ↓ passent d'un bouton à l'autre (puis Entrée)
+    const boutons = [...ui.menu.querySelectorAll('button')];
+    const sens = e.code === 'ArrowDown' ? 1 : -1;
+    const ou = boutons.indexOf(document.activeElement);
+    boutons[ou < 0 ? 0 : (ou + sens + boutons.length) % boutons.length].focus();
+    e.preventDefault();
+    return;
+  }
   switch (e.code) {
     case 'KeyM':
       afficherBoutonSon(basculerMuet());
@@ -1205,15 +1242,12 @@ const surInterface = (e) => e.target instanceof Element && e.target.closest('but
 window.addEventListener('touchstart', (e) => {
   if (surInterface(e)) return; // laisse le navigateur produire le clic
   if (e.cancelable) e.preventDefault();
-  // Le toucher qui lance la partie peut se prolonger en glissé, mais n'est pas un saut
-  const depart = partie.etat === 'accueil';
-  if (depart) demarrer();
   if (!partieLancee()) return;
   for (const doigt of e.changedTouches) {
     gestes.set(doigt.identifier, {
       x: doigt.clientX,
       y: doigt.clientY,
-      aGlisse: depart,
+      aGlisse: false,
       sens: 0, // sens du dernier changement de couloir tant que le geste vif continue
       xAvant: doigt.clientX,
       tAvant: e.timeStamp,
@@ -1269,9 +1303,13 @@ window.addEventListener('touchcancel', (e) => {
   for (const doigt of e.changedTouches) gestes.delete(doigt.identifier);
 });
 
-// Au doigt, c'est « touchstart » ci-dessus qui lance la partie
-ui.depart.addEventListener('pointerdown', (e) => {
-  if (e.pointerType !== 'touch' && !surInterface(e)) demarrer();
+document.getElementById('boutonInfini').addEventListener('click', () => {
+  document.activeElement?.blur(); // pour qu'Espace ne « reclique » pas dessus
+  if (partie.etat === 'accueil') demarrer();
+});
+document.getElementById('menuFin').addEventListener('click', () => {
+  document.activeElement?.blur();
+  if (partie.etat === 'fin') retourAccueil();
 });
 
 // Bouton son (coin de l'écran) ; la touche M fait la même chose
@@ -1319,7 +1357,7 @@ function animerCoureur(modele, p, dt, vitesse, attente) {
 
   if (attente) {
     // Pose d'attente : respiration tranquille
-    const souffle = Math.sin(t * 0.25);
+    const souffle = Math.sin(t * 0.19);
     jambeG.rotation.x = jambeD.rotation.x = 0;
     brasG.rotation.x = brasD.rotation.x = 0.1 + souffle * 0.05;
     corps.position.y = souffle * 0.03;
@@ -1360,24 +1398,50 @@ function mettreAJourJoueur(dt, vitesse = vitesseEffective(), attente = partie.et
   }
   animerCoureur(heros, joueur, dt, vitesse, attente);
   heros.position.set(joueur.x, joueur.y, 0);
+  // Dans le menu, il regarde le joueur et lui fait signe de temps en temps
+  heros.rotation.y = vue.menu * (Math.PI - 0.25 * vue.cote);
+  const signe = vue.menu * THREE.MathUtils.smoothstep(Math.sin(joueur.tempsCourse * 0.1), 0.2, 0.5);
+  const { brasD } = heros.userData;
+  brasD.rotation.z = signe * (2.5 + 0.3 * Math.sin(joueur.tempsCourse * 0.8));
   ombreSol.position.x = joueur.x;
   ajusterOmbre(ombreSol, joueur.y);
 }
 
+// x, y : position en jeu ; menu : 0 en jeu → 1 dans le menu (lissé) ; cote : 1 si le héros est
+// à droite du menu (écran large), 0 s'il est au-dessus (téléphone tenu droit)
+const vue = { x: 0, y: 4.2, menu: 1, cote: 1 };
+const cibleVue = new THREE.Vector3();
+const cibleMenu = new THREE.Vector3();
+const positionMenu = new THREE.Vector3();
+
 function mettreAJourCamera(dt) {
   // La caméra suit doucement le héros sur le côté et un peu en hauteur
   const k = 1 - Math.exp(-4 * dt);
-  camera.position.x += (joueur.x * 0.6 - camera.position.x) * k;
-  camera.position.y += (4.2 + joueur.y * 0.3 - camera.position.y) * k;
-  camera.lookAt(joueur.x * 0.4, 1.2 + joueur.y * 0.2, -6);
+  vue.x += (joueur.x * 0.6 - vue.x) * k;
+  vue.y += (4.2 + joueur.y * 0.3 - vue.y) * k;
 
   // Petite secousse au moment du choc
   if (partie.secousse > 0) {
     partie.secousse = Math.max(0, partie.secousse - dt);
     const a = partie.secousse * 0.7;
-    camera.position.x += hasard(-a, a);
-    camera.position.y += hasard(-a, a);
+    vue.x += hasard(-a, a);
+    vue.y += hasard(-a, a);
   }
+  camera.position.set(vue.x, vue.y, 7.5);
+  cibleVue.set(joueur.x * 0.4, 1.2 + joueur.y * 0.2, -6);
+
+  // Menu : plus près du héros, décalé pour laisser la place aux boutons
+  vue.menu += (Number(partie.etat === 'accueil') - vue.menu) * (1 - Math.exp(-5 * dt));
+  if (vue.menu < 0.001) vue.menu = 0;
+  if (vue.menu > 0) {
+    const distance = vue.cote ? 5 : 7;
+    const demiHauteur = Math.tan(THREE.MathUtils.degToRad(fovBase / 2)) * distance;
+    const x = vue.cote ? -0.42 * demiHauteur * camera.aspect : 0;
+    const y = vue.cote ? 1.5 : 1.45 - 0.16 * demiHauteur;
+    camera.position.lerp(positionMenu.set(x, y + 0.5, distance), vue.menu);
+    cibleVue.lerp(cibleMenu.set(x, y, 0), vue.menu);
+  }
+  camera.lookAt(cibleVue);
 
   const fov = fovBase + partie.boost * 10;
   if (Math.abs(camera.fov - fov) > 0.01) {
@@ -1460,6 +1524,7 @@ function redimensionner() {
   const h = window.innerHeight;
   camera.aspect = l / h;
   // En mode portrait, on élargit le champ de vision pour garder les 3 couloirs visibles
+  vue.cote = camera.aspect > 1.15 ? 1 : 0;
   fovBase = camera.aspect < 1 ? 60 + (1 - camera.aspect) * 30 : 60;
   camera.fov = fovBase + partie.boost * 10;
   camera.updateProjectionMatrix();
@@ -1492,6 +1557,9 @@ course.installer({
 });
 
 installerMissions(sons);
+
+changerEtat('accueil');
+afficherMenu();
 
 window.__jeuDemarre = true;
 // Accès pratique pour le débogage / les tests dans la console

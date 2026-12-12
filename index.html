@@ -99,28 +99,27 @@
   <!-- Couper / remettre le son (touche M) -->
   <button id="boutonSon" type="button" aria-label="Couper le son">🔊</button>
 
-  <!-- Écran de départ -->
+  <!-- Menu principal -->
   <div id="ecranDepart" class="ecran">
-    <h1>Anime Run</h1>
-    <p class="clignote"><span class="clavier">Appuie sur Espace pour courir</span><span class="tactile">Touche l'écran pour courir</span></p>
-    <div id="aide" class="clavier">
-      <span>← → changer de couloir</span>
-      <span>Espace / ↑ sauter</span>
-      <span>Maj dash</span>
-      <span>M son</span>
+    <div class="barre">
+      <div class="bulle" id="tirelire" aria-label="Tirelire"><span class="icone-piece"></span><b class="solde">0</b></div>
+      <button class="bulle" id="boutonMissions" type="button">🎯 Missions <b id="compteMissions">0/3</b></button>
     </div>
-    <div id="aideTactile" class="tactile">
-      <span>Glisse ← → changer de couloir</span>
-      <span>Touche ou glisse ↑ sauter</span>
-      <span>Glisse ↓ dash</span>
-    </div>
-    <button class="bulle" id="boutonMissions" type="button">🎯 Missions <b id="compteMissions">0/3</b></button>
-    <div class="bulle" id="tirelire" aria-label="Tirelire"><span class="icone-piece"></span><b class="solde">0</b></div>
-    <div class="boutons">
-      <button class="bouton" id="boutonCourse" type="button">🏁 Course</button>
-      <button class="bouton bouton-boutique" type="button">🎨 Boutique</button>
-      <button class="bouton bouton-classement" type="button">🏆 Classement</button>
-    </div>
+    <h1 aria-label="Anime Run"><span class="lettres" aria-hidden="true"><span style="--i:0">A</span><span style="--i:1">n</span><span style="--i:2">i</span><span style="--i:3">m</span><span style="--i:4">e</span><i></i><span style="--i:6">R</span><span style="--i:7">u</span><span style="--i:8">n</span></span></h1>
+    <nav id="menu" aria-label="Menu principal">
+      <button class="mode infini" id="boutonInfini" type="button">
+        <span class="icone">∞</span>
+        <span class="textes"><b>Infini</b><small id="recordMenu">Cours le plus loin possible</small></span>
+      </button>
+      <button class="mode course" id="boutonCourse" type="button">
+        <span class="icone">🏁</span>
+        <span class="textes"><b>Course</b><small>2000 m contre 3 rivaux</small></span>
+      </button>
+      <div class="menu-bas">
+        <button class="petit bouton-boutique" type="button"><span class="icone">🎨</span>Boutique</button>
+        <button class="petit bouton-classement" type="button"><span class="icone">🏆</span>Classement</button>
+      </div>
+    </nav>
   </div>
 
   <!-- Écran de fin -->
@@ -140,6 +139,7 @@
         <button id="rejouer" type="button">Rejouer</button>
         <button class="bouton bouton-boutique" type="button">🎨 Boutique</button>
         <button class="bouton bouton-classement" type="button">🏆 Classement</button>
+        <button id="menuFin" class="bouton" type="button">Menu</button>
       </div>
       <small class="clavier">ou appuie sur Entrée</small>
     </div>

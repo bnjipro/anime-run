@@ -68,13 +68,6 @@ canvas {
     display: revert !important;
   }
 
-  #aideTactile {
-    display: flex !important;
-    flex-wrap: wrap;
-    justify-content: center;
-    padding: 0 12px;
-  }
-
   .clavier {
     display: none !important;
   }
@@ -250,12 +243,6 @@ canvas {
   user-select: none;
 }
 
-#ecranDepart {
-  justify-content: flex-start;
-  padding-top: 12vh;
-  cursor: pointer;
-}
-
 .ecran h1 {
   font-weight: normal;
   font-size: clamp(48px, 11vw, 110px);
@@ -265,23 +252,6 @@ canvas {
   -webkit-text-stroke: 3px #1b1b2f;
   text-shadow: 5px 5px 0 #ff4f8b;
   transform: rotate(-4deg);
-}
-
-.clignote {
-  padding: 10px 22px;
-  border: 3px solid #1b1b2f;
-  border-radius: 999px;
-  background: #fff;
-  font-size: 26px;
-  box-shadow: 4px 4px 0 #1b1b2f;
-  animation: clignote 1.1s ease-in-out infinite;
-}
-
-@keyframes clignote {
-  50% {
-    transform: scale(1.06);
-    opacity: 0.75;
-  }
 }
 
 #ecranFin {
@@ -366,18 +336,6 @@ canvas {
 .bouton:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-/* En bas de l'écran de départ, pour ne pas cacher le héros */
-#ecranDepart .boutons {
-  position: absolute;
-  bottom: 24px;
-}
-
-#tirelire {
-  position: absolute;
-  top: 16px;
-  left: 16px;
 }
 
 #formulaireScore,
@@ -575,42 +533,6 @@ dialog.panneau h2 {
   font-size: 17px;
 }
 
-#aide,
-#aideTactile {
-  display: flex;
-  gap: 12px;
-  pointer-events: none;
-  user-select: none;
-}
-
-#aide span,
-#aideTactile span {
-  padding: 6px 14px;
-  border: 3px solid #1b1b2f;
-  border-radius: 999px;
-  background: #fff;
-  color: #1b1b2f;
-  font-size: 17px;
-  white-space: nowrap;
-  box-shadow: 3px 3px 0 #1b1b2f;
-}
-
-@media (max-width: 500px) {
-  #aide {
-    gap: 6px;
-  }
-
-  #aide {
-    flex-wrap: wrap;
-    justify-content: center;
-  }
-
-  #aide span {
-    padding: 4px 10px;
-    font-size: 14px;
-  }
-}
-
 /* Petits écrans : le score passe sur deux lignes, en plus compact */
 @media (max-width: 620px) {
   #hud {
@@ -676,11 +598,6 @@ dialog.panneau h2 {
     font-size: 28px;
   }
 
-  /* Au-dessus du bouton son, pour ne pas le chevaucher */
-  #ecranDepart .boutons {
-    bottom: 84px;
-  }
-
   #listeClassement li {
     gap: 8px;
     padding: 4px 6px;
@@ -715,13 +632,6 @@ dialog.panneau h2 {
   }
 }
 
-@media (max-height: 560px) {
-  #ecranDepart {
-    gap: 12px;
-    padding-top: 4vh;
-  }
-}
-
 #erreur {
   position: fixed;
   top: 50%;
@@ -745,6 +655,332 @@ dialog.panneau h2 {
   background: #1b1b2f;
   color: #7fffd4;
   white-space: nowrap;
+}
+
+/* --- Menu principal --- */
+#ecranDepart {
+  --marge: clamp(16px, 4vw, 56px);
+  align-items: flex-start;
+  gap: clamp(10px, 3.5vh, 32px);
+  padding: 76px var(--marge) 24px;
+}
+
+.barre {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  left: 16px;
+  display: flex;
+  justify-content: space-between;
+}
+
+#boutonMissions {
+  font-family: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+body[data-etat="accueil"] #boutonSon {
+  top: 76px;
+  bottom: auto;
+}
+
+#ecranDepart h1 {
+  font-size: clamp(54px, min(10vw, 19vh), 128px);
+  line-height: 0.95;
+}
+
+.lettres {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.lettres span {
+  display: inline-block;
+  animation:
+    lettre 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both calc(var(--i) * 45ms),
+    vague 3.6s ease-in-out infinite calc(1.2s + var(--i) * 90ms);
+}
+
+.lettres i {
+  display: inline-block;
+  width: 0.25em;
+}
+
+@keyframes lettre {
+  from {
+    opacity: 0;
+    transform: translateY(-70px) rotate(-25deg) scale(1.6);
+  }
+}
+
+@keyframes vague {
+  0%,
+  30%,
+  100% {
+    translate: 0 0;
+  }
+
+  12% {
+    translate: 0 -10px;
+  }
+}
+
+#menu {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(430px, 46vw);
+}
+
+/* Cases de manga penchées, qui entrent par la gauche l'une après l'autre */
+.mode,
+.petit {
+  border: 4px solid #1b1b2f;
+  color: #1b1b2f;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  transition: transform 0.14s, box-shadow 0.14s;
+  animation: entree 0.45s cubic-bezier(0.2, 1.3, 0.4, 1) backwards;
+}
+
+.mode {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 24px;
+  overflow: hidden;
+  border-radius: 16px;
+  text-align: left;
+  transform: skewX(-8deg);
+  box-shadow: 6px 6px 0 #1b1b2f;
+  animation-delay: 0.25s;
+}
+
+.mode > * {
+  transform: skewX(8deg);
+}
+
+.mode.infini {
+  background: radial-gradient(rgba(255, 255, 255, 0.28) 22%, transparent 24%) 0 0 / 12px 12px, #ff4f8b;
+  color: #fff;
+}
+
+.mode.course {
+  background: radial-gradient(rgba(255, 255, 255, 0.45) 22%, transparent 24%) 0 0 / 12px 12px, #ffd23d;
+  animation-delay: 0.33s;
+}
+
+/* Reflet qui passe de temps en temps */
+.mode::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -40%;
+  width: 26%;
+  background: rgba(255, 255, 255, 0.4);
+  animation: reflet 5s ease-in-out infinite 1.5s;
+}
+
+.mode.course::after {
+  animation-delay: 1.8s;
+}
+
+@keyframes reflet {
+  0% {
+    left: -40%;
+  }
+
+  18%,
+  100% {
+    left: 130%;
+  }
+}
+
+@keyframes entree {
+  from {
+    opacity: 0;
+    translate: -120px 0;
+  }
+}
+
+.mode .icone {
+  width: 1.2em;
+  font-size: 46px;
+  line-height: 1;
+  text-align: center;
+}
+
+.mode .textes {
+  display: flex;
+  flex-direction: column;
+}
+
+.mode b {
+  font-size: 38px;
+  font-weight: normal;
+  line-height: 1.05;
+}
+
+.mode small {
+  font-size: 18px;
+}
+
+.menu-bas {
+  display: flex;
+  gap: 10px;
+}
+
+.petit {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border-radius: 14px;
+  background: #fff;
+  font-size: 18px;
+  box-shadow: 4px 4px 0 #1b1b2f;
+  animation-delay: 0.41s;
+}
+
+.petit .icone {
+  font-size: 28px;
+  line-height: 1.1;
+}
+
+.petit:nth-child(2) {
+  animation-delay: 0.47s;
+}
+
+.petit:nth-child(3) {
+  animation-delay: 0.53s;
+}
+
+.mode:hover,
+.mode:focus-visible {
+  transform: skewX(-8deg) translate(10px, -2px);
+  box-shadow: 8px 8px 0 #1b1b2f;
+}
+
+.petit:hover,
+.petit:focus-visible {
+  background: #ffe14f;
+  transform: translateY(-5px) rotate(-2deg);
+}
+
+.mode:active,
+.petit:active {
+  transform: translate(3px, 3px);
+  box-shadow: 1px 1px 0 #1b1b2f;
+}
+
+.mode:active {
+  transform: skewX(-8deg) translate(3px, 3px);
+}
+
+button:focus-visible {
+  outline: 4px solid #3ee8ff;
+  outline-offset: 2px;
+}
+
+/* Écran plus haut que large : titre en haut, héros au milieu, boutons en bas */
+@media (max-aspect-ratio: 115/100) {
+  #ecranDepart {
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: max(18px, env(safe-area-inset-bottom));
+  }
+
+  #ecranDepart h1 {
+    font-size: clamp(52px, 17vw, 120px);
+  }
+
+  #menu {
+    width: min(460px, 100%);
+    gap: 12px;
+  }
+
+  /* Sous le titre, qui prend toute la largeur */
+  body[data-etat="accueil"] #boutonSon {
+    top: calc(84px + min(24vw, 150px));
+  }
+}
+
+@media (max-aspect-ratio: 115/100) and (max-height: 700px) {
+  .mode {
+    padding: 6px 20px;
+  }
+
+  .mode b {
+    font-size: 30px;
+  }
+
+  .mode small {
+    display: none;
+  }
+
+  .petit {
+    padding: 4px;
+  }
+}
+
+/* Téléphone à l'horizontale */
+@media (max-height: 560px) {
+  #ecranDepart {
+    gap: 8px;
+    padding: 60px var(--marge) 10px;
+  }
+
+  #ecranDepart h1 {
+    font-size: clamp(38px, 15vh, 70px);
+  }
+
+  #menu {
+    gap: 8px;
+    width: min(400px, 50vw);
+  }
+
+  .mode {
+    padding: 4px 18px;
+  }
+
+  .mode .icone {
+    font-size: 32px;
+  }
+
+  .mode b {
+    font-size: 26px;
+  }
+
+  .mode small {
+    font-size: 15px;
+  }
+
+  .petit {
+    flex-direction: row;
+    justify-content: center;
+    gap: 5px;
+    padding: 4px;
+    font-size: 15px;
+  }
+
+  .petit .icone {
+    font-size: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lettres span,
+  .mode,
+  .mode::after,
+  .petit {
+    animation: none;
+  }
 }
 
 /* --- Cartes à choisir (difficulté, piste…) --- */
@@ -812,15 +1048,6 @@ dialog.panneau h2 {
 }
 
 /* --- Missions du jour --- */
-#boutonMissions {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  font-family: inherit;
-  letter-spacing: inherit;
-  cursor: pointer;
-}
-
 #boutonMissions.fini {
   background: #b9f5c4;
 }
@@ -928,7 +1155,6 @@ dialog.panneau h2 {
 }
 
 /* --- Mode Course --- */
-#boutonCourse,
 #revanche {
   background: #ff4f8b;
   color: #fff;
