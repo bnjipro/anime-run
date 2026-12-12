@@ -72,6 +72,10 @@ python3 -m http.server 8000
   hauts (à éviter). Un couloir est toujours laissé libre. L'espacement entre rangées est
   exprimé en secondes de course, donc s'adapte à la vitesse.
 - Pièces dorées qui tournent : en ligne dans un couloir, ou en arc au-dessus d'une barrière.
+- Bonus (`bonus`, réglages `PROBA_BONUS`, `TYPES_BONUS`, `DUREE_BONUS`) : remplacent parfois une
+  pièce d'un groupe. Aimant (`attirer`, anneaux au sol), bouclier (`casserBouclier`, bulle ;
+  l'obstacle touché est détruit, puis court répit), pièces ×2 (étincelles ; chaque pièce compte
+  double, donc aussi dans le score et la tirelire). Jauges dans `#bonusActifs`, sous le score.
 - Obstacles et pièces sont réutilisés via une réserve (`reserve`, `placer`, `retirer`).
 - Collisions par boîtes alignées, « balayées » en z (pas de traversée à grande vitesse).
 - Score = distance + 10 × pièces ; meilleur score dans `localStorage` (`animeRun.meilleurScore`).

@@ -146,6 +146,48 @@ canvas {
   background: #9a8cb8;
 }
 
+/* --- Bonus actifs : une petite jauge chacun, sous le score --- */
+#bonusActifs {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  display: flex;
+  gap: 8px;
+  transform: translateX(-50%);
+}
+
+#bonusActifs .bulle {
+  padding: 4px 12px;
+  font-size: 17px;
+}
+
+#bonusActifs .jauge {
+  width: 56px;
+  height: 12px;
+}
+
+#bonusActifs .jauge span {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+}
+
+#bonus-aimant .jauge span {
+  background: #ff3b5c;
+}
+
+#bonus-bouclier .jauge span {
+  background: #3ea8ff;
+}
+
+#bonus-double .jauge span {
+  background: #ffc83d;
+}
+
+#bonusActifs .bientot-fini {
+  animation: pret 0.4s ease-in-out infinite;
+}
+
 .dash.pret #jaugeDash,
 .dash.actif #jaugeDash {
   background: linear-gradient(90deg, #3ee8ff, #ff4fb3, #ffe14f);
@@ -612,6 +654,19 @@ dialog.panneau h2 {
 }
 
 @media (max-width: 500px) {
+  #bonusActifs {
+    gap: 5px;
+  }
+
+  #bonusActifs .bulle {
+    padding: 3px 9px;
+    font-size: 15px;
+  }
+
+  #bonusActifs .jauge {
+    width: 42px;
+  }
+
   dialog.panneau {
     padding: 18px 12px;
     font-size: 18px;

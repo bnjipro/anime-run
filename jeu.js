@@ -33,6 +33,14 @@ const POINTS_PAR_UNITE = 1;         // le score monte avec la distance parcourue
 const POINTS_PAR_PIECE = 10;        // bonus par pièce ramassée
 const CLE_MEILLEUR_SCORE = 'animeRun.meilleurScore';
 
+// Bonus : de temps en temps, l'un d'eux remplace une pièce sur la piste
+const PROBA_BONUS = 0.12;           // chance qu'un groupe de pièces en contienne un (0,12 ≈ un toutes les 15 s)
+const TYPES_BONUS = ['aimant', 'bouclier', 'double']; // répéter un nom le rend plus fréquent
+const DUREE_BONUS = { aimant: 8, double: 10 }; // secondes ; le bouclier dure jusqu'au premier choc
+const ANTICIPATION_AIMANT = 0.45;   // l'aimant attire les pièces situées à moins de ce temps de course
+const FORCE_AIMANT = 9;             // rapidité avec laquelle les pièces rejoignent le héros
+const REPIT_APRES_CHOC = 0.4;       // secondes sans danger quand le bouclier vient de casser
+
 // Dash (touche Maj)
 const DASH_DUREE = 2;               // secondes d'accélération
 const DASH_RECHARGE = 10;           // secondes avant de pouvoir recommencer
@@ -82,6 +90,9 @@ const COULEURS = {
   poteau: 0x3d3d5c,
   bloc: 0x8a5cff,
   blocBande: 0xffe14f,
+  aimant: 0xff3b5c,
+  bouclier: 0x3ea8ff,
+  double: 0xffc83d,
 };
 
 const hasard = (a, b) => a + Math.random() * (b - a);
@@ -780,12 +791,80 @@ const materiauPiece = new THREE.MeshToonMaterial({
   gradientMap: degradeToon,
 });
 
+// Bonus : une icône en relief dans une bulle de couleur, pour ne pas la confondre avec une pièce
+const geoBulleBonus = new THREE.SphereGeometry(0.78, 24, 16);
+const geoBouclier = (() => {
+  const forme = new THREE.Shape();
+  forme.moveTo(0, 0.42);
+  forme.quadraticCurveTo(0.2, 0.3, 0.36, 0.3);
+  forme.quadraticCurveTo(0.4, -0.2, 0, -0.45);
+  forme.quadraticCurveTo(-0.4, -0.2, -0.36, 0.3);
+  forme.quadraticCurveTo(-0.2, 0.3, 0, 0.42);
+  return new THREE.ExtrudeGeometry(forme, { depth: 0.16, bevelEnabled: false, curveSegments: 8 }).center();
+})();
+const textureDouble = (() => {
+  const canevas = document.createElement('canvas');
+  canevas.width = canevas.height = 128;
+  const c = canevas.getContext('2d');
+  c.font = '900 76px "Trebuchet MS", "Arial Black", sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillStyle = '#1b1b2f';
+  c.fillText('×2', 64, 68);
+  const texture = new THREE.CanvasTexture(canevas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+})();
+
+function fabriquerBonus(type) {
+  const g = new THREE.Group();
+  if (type === 'aimant') {
+    // Fer à cheval rouge, bouts blancs
+    const arche = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.1, 12, 20, Math.PI), toon(COULEURS.aimant));
+    arche.position.y = 0.08;
+    g.add(arche);
+    for (const cote of [-1, 1]) {
+      const branche = bloc(0.2, 0.24, 0.2, COULEURS.aimant);
+      branche.position.set(cote * 0.25, -0.04, 0);
+      const bout = bloc(0.2, 0.16, 0.2, 0xffffff);
+      bout.position.set(cote * 0.25, -0.24, 0);
+      g.add(branche, bout);
+    }
+  } else if (type === 'bouclier') {
+    g.add(avecContour(new THREE.Mesh(geoBouclier, toon(COULEURS.bouclier)), 0.05));
+    const croix = [bloc(0.1, 0.46, 0.2, 0xffffff, false), bloc(0.4, 0.1, 0.2, 0xffffff, false)];
+    g.add(...croix);
+    for (const m of croix) m.position.y = 0.02;
+  } else {
+    // Grosse pièce marquée « ×2 » sur ses deux faces
+    const piece = avecContour(new THREE.Mesh(geoPiece, materiauPiece), 0.04);
+    piece.scale.set(1.2, 1.2, 1.4);
+    g.add(piece);
+    for (const cote of [-1, 1]) {
+      const marque = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.8, 0.8),
+        new THREE.MeshBasicMaterial({ map: textureDouble, transparent: true, depthWrite: false }),
+      );
+      marque.position.z = cote * 0.1;
+      if (cote < 0) marque.rotation.y = Math.PI;
+      g.add(marque);
+    }
+  }
+  g.add(new THREE.Mesh(
+    geoBulleBonus,
+    new THREE.MeshBasicMaterial({ color: COULEURS[type], transparent: true, opacity: 0.28, depthWrite: false }),
+  ));
+  g.userData = { type, bonus: true, aRamasser: true, demiX: 0.6, demiZ: 0.6 };
+  return g;
+}
+
 function fabriquer(type) {
+  if (TYPES_BONUS.includes(type)) return fabriquerBonus(type);
   if (type === 'piece') {
     const m = new THREE.Mesh(geoPiece, materiauPiece);
     m.castShadow = true;
     avecContour(m, 0.04);
-    m.userData = { type, demiX: 0.45, demiZ: 0.45 };
+    m.userData = { type, aRamasser: true, demiX: 0.45, demiZ: 0.45 };
     return m;
   }
 
@@ -820,7 +899,7 @@ function fabriquer(type) {
   return g;
 }
 
-const reserve = { piece: [], barriere: [], bloc: [] };
+const reserve = { piece: [], barriere: [], bloc: [], aimant: [], bouclier: [], double: [] };
 const objets = []; // obstacles et pièces actuellement sur la piste
 
 function placer(type, couloir, z, y = 0) {
@@ -861,15 +940,18 @@ function genererRangee(z) {
   for (const c of [-1, 0, 1]) if (contenu[c]) placer(contenu[c], c, z);
 
   if (Math.random() < PROBA_PIECES) {
+    // Parfois, un bonus prend la place d'une des pièces du groupe
+    const rangBonus = Math.random() < PROBA_BONUS ? Math.floor(Math.random() * 4) : -1;
+    const type = (rang) => (rang === rangBonus ? auHasard(TYPES_BONUS) : 'piece');
     const couloir = auHasard([-1, 0, 1].filter((c) => contenu[c] !== 'bloc'));
     if (contenu[couloir] === 'barriere') {
       // Arc de pièces au-dessus de la barrière : on les attrape en sautant
       for (let k = -2; k <= 2; k++) {
-        placer('piece', couloir, z + k * 1.8, 0.9 + 1.1 * Math.cos((k / 2) * (Math.PI / 2)));
+        placer(type(k + 2), couloir, z + k * 1.8, 0.9 + 1.1 * Math.cos((k / 2) * (Math.PI / 2)));
       }
     } else {
       // Ligne de pièces juste avant la rangée
-      for (let k = 1; k <= 4; k++) placer('piece', couloir, z + k * 2, 0.9);
+      for (let k = 1; k <= 4; k++) placer(type(k - 1), couloir, z + k * 2, 0.9);
     }
   }
 }
@@ -890,7 +972,8 @@ function avancerObjets(dz, dt) {
   for (let i = objets.length - 1; i >= 0; i--) {
     const obj = objets[i];
     obj.position.z += dz;
-    if (obj.userData.type === 'piece') obj.rotation.y += dt * 5;
+    if (obj.userData.aRamasser) obj.rotation.y += dt * (obj.userData.bonus ? 3 : 5);
+    if (bonus.aimant > 0 && obj.userData.type === 'piece') attirer(obj, dt);
     if (obj.position.z - obj.userData.demiZ > camera.position.z + 1) retirer(i);
   }
 }
@@ -905,18 +988,153 @@ function verifierCollisions(dz) {
     if (z + d.demiZ < -HEROS_DEMI_PROFONDEUR || z - dz - d.demiZ > HEROS_DEMI_PROFONDEUR) continue;
     if (Math.abs(obj.position.x - joueur.x) > d.demiX + HEROS_DEMI_LARGEUR) continue;
 
-    if (d.type === 'piece') {
+    if (d.aRamasser) {
       const y = obj.position.y;
       if (y > joueur.y - 0.4 && y < joueur.y + HEROS_HAUTEUR + 0.2) {
         eclatPiece(obj.position.x, obj.position.y, obj.position.z);
-        sons.piece();
         retirer(i);
-        partie.pieces++;
+        if (d.bonus) {
+          prendreBonus(d.type);
+        } else {
+          sons.piece();
+          partie.pieces += bonus.double > 0 ? 2 : 1;
+        }
       }
     } else if (joueur.y < d.hauteur) {
+      if (bonus.bouclier || bonus.repit > 0) {
+        // Le bouclier casse et l'obstacle avec ; le court répit couvre l'obstacle d'à côté
+        // quand le héros est entre deux couloirs
+        if (bonus.bouclier) casserBouclier();
+        briserObstacle(obj);
+        retirer(i);
+        continue;
+      }
       perdre();
       return;
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bonus : aimant, bouclier et pièces ×2
+// ---------------------------------------------------------------------------
+// aimant, double, repit : secondes restantes
+const bonus = { aimant: 0, double: 0, bouclier: false, repit: 0 };
+
+function annulerBonus() {
+  Object.assign(bonus, { aimant: 0, double: 0, bouclier: false, repit: 0 });
+}
+
+function prendreBonus(type) {
+  if (type === 'bouclier') bonus.bouclier = true;
+  else bonus[type] = DUREE_BONUS[type]; // en reprendre un relance sa durée
+  sons.bonus();
+}
+
+function mettreAJourBonus(dt) {
+  bonus.repit = Math.max(0, bonus.repit - dt);
+  for (const type of Object.keys(DUREE_BONUS)) {
+    if (bonus[type] === 0) continue;
+    bonus[type] = Math.max(0, bonus[type] - dt);
+    if (bonus[type] === 0) sons.bonusFini();
+  }
+}
+
+// La pièce glisse vers le héros sur les côtés et en hauteur ; la piste fait le reste
+function attirer(piece, dt) {
+  const p = piece.position;
+  if (p.z > 0 || p.z < -vitesseEffective() * ANTICIPATION_AIMANT) return;
+  const k = 1 - Math.exp(-FORCE_AIMANT * dt);
+  p.x += (joueur.x - p.x) * k;
+  p.y += (joueur.y + 1.1 - p.y) * k;
+}
+
+function casserBouclier() {
+  bonus.bouclier = false;
+  bonus.repit = REPIT_APRES_CHOC;
+  partie.secousse = 0.35;
+  sons.bouclierCasse();
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    emettre(geoPoussiere, i % 2 ? COULEURS.bouclier : 0xffffff, joueur.x + Math.cos(a) * 1.2, joueur.y + 1.35 + Math.sin(a) * 1.2, 0.3,
+      Math.cos(a) * hasard(3, 6), Math.sin(a) * hasard(3, 6), hasard(0, 2), hasard(0.4, 0.6), 0.7, -0.6, 4, false);
+  }
+}
+
+function briserObstacle(obj) {
+  const couleur = obj.userData.type === 'bloc' ? COULEURS.bloc : COULEURS.barriere;
+  for (let i = 0; i < 12; i++) {
+    emettre(geoPoussiere, i % 3 ? couleur : 0xffffff,
+      obj.position.x + hasard(-0.8, 0.8), hasard(0.2, obj.userData.hauteur), obj.position.z,
+      hasard(-5, 5), hasard(2, 6), hasard(-8, -2), hasard(0.5, 0.8), hasard(0.8, 1.6), -0.5, 12, false);
+  }
+}
+
+// Bulle du bouclier : presque transparente au centre, lumineuse sur le bord
+const bulle = new THREE.Mesh(
+  new THREE.SphereGeometry(1.5, 32, 20),
+  new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { couleur: { value: new THREE.Color(COULEURS.bouclier) } },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormale, vVue;
+      void main() {
+        vec4 p = modelViewMatrix * vec4(position, 1.0);
+        vNormale = normalMatrix * normal;
+        vVue = -p.xyz;
+        gl_Position = projectionMatrix * p;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 couleur;
+      varying vec3 vNormale, vVue;
+      void main() {
+        float bord = 1.0 - max(0.0, dot(normalize(vNormale), normalize(vVue)));
+        gl_FragColor = vec4(mix(couleur, vec3(1.0), bord * bord * 0.6), 0.12 + 0.75 * bord * bord);
+        #include <colorspace_fragment>
+      }`,
+  }),
+);
+bulle.visible = false;
+scene.add(bulle);
+
+// Aimant : des anneaux au sol qui se resserrent sur le héros
+const geoOnde = new THREE.RingGeometry(0.9, 1, 48);
+const ondes = [0, 1, 2].map(() => {
+  const onde = new THREE.Mesh(
+    geoOnde,
+    new THREE.MeshBasicMaterial({ color: COULEURS.aimant, transparent: true, depthWrite: false }),
+  );
+  onde.rotation.x = -Math.PI / 2;
+  onde.visible = false;
+  scene.add(onde);
+  return onde;
+});
+
+let tempsBonus = 0;
+let minuteurEtincelles = 0;
+function animerBonus(dt) {
+  tempsBonus += dt;
+  bulle.visible = bonus.bouclier;
+  bulle.position.set(joueur.x, joueur.y + 1.35, 0);
+  bulle.scale.setScalar(1 + 0.03 * Math.sin(tempsBonus * 5));
+
+  ondes.forEach((onde, i) => {
+    onde.visible = bonus.aimant > 0;
+    const t = (tempsBonus * 1.2 + i / ondes.length) % 1;
+    onde.position.set(joueur.x, 0.06, 0);
+    onde.scale.setScalar(3.2 - 2.6 * t);
+    onde.material.opacity = 0.8 * t;
+  });
+
+  // Pièces ×2 : pluie d'étincelles dorées autour du héros
+  minuteurEtincelles -= dt;
+  if (bonus.double > 0 && minuteurEtincelles <= 0) {
+    minuteurEtincelles = 0.03;
+    const a = hasard(0, Math.PI * 2);
+    emettre(geoEtincelle, Math.random() < 0.7 ? COULEURS.double : 0xffffff,
+      joueur.x + Math.cos(a) * 0.95, joueur.y + hasard(0.2, 2.4), Math.sin(a) * 0.95,
+      0, hasard(1, 2.2), 0, hasard(0.5, 0.8), hasard(1.3, 2.1), -0.7, 0, false);
   }
 }
 
@@ -936,6 +1154,10 @@ const ui = {
   dash: document.getElementById('dash'),
   jaugeDash: document.getElementById('jaugeDash'),
   flash: document.getElementById('flash'),
+  bonus: Object.fromEntries(['aimant', 'bouclier', 'double'].map((type) => {
+    const bulleHud = document.getElementById(`bonus-${type}`);
+    return [type, { bulle: bulleHud, jauge: bulleHud.querySelector('.jauge span') }];
+  })),
 };
 
 const partie = {
@@ -994,6 +1216,16 @@ function afficherJaugeDash() {
   ui.jaugeDash.style.transform = `scaleX(${remplissage})`;
 }
 
+function afficherJaugesBonus() {
+  for (const [type, { bulle: bulleHud, jauge }] of Object.entries(ui.bonus)) {
+    // Le bouclier n'a pas de durée : sa jauge reste pleine jusqu'au choc
+    const reste = type === 'bouclier' ? Number(bonus.bouclier) : bonus[type] / DUREE_BONUS[type];
+    bulleHud.hidden = reste === 0;
+    bulleHud.classList.toggle('bientot-fini', type !== 'bouclier' && bonus[type] < 2);
+    jauge.style.transform = `scaleX(${reste})`;
+  }
+}
+
 function scoreActuel() {
   return Math.floor(partie.distance * POINTS_PAR_UNITE) + partie.pieces * POINTS_PAR_PIECE;
 }
@@ -1018,6 +1250,7 @@ function afficherHud() {
   ui.score.textContent = scoreActuel();
   ui.pieces.textContent = partie.pieces;
   afficherJaugeDash();
+  afficherJaugesBonus();
 }
 
 function reinitialiser() {
@@ -1030,6 +1263,7 @@ function reinitialiser() {
   partie.dashRestant = 0;
   partie.dashRecharge = 0;
   partie.boost = 0;
+  annulerBonus();
   heros.userData.corps.rotation.x = 0;
   zDerniereRangee = Z_PREMIERE_RANGEE + ESPACEMENT_MIN;
   prochainEspacement = ESPACEMENT_MIN;
@@ -1053,6 +1287,7 @@ function perdre() {
   partie.etat = 'fin';
   partie.secousse = 0.6;
   partie.dashRestant = 0;
+  annulerBonus();
   // Flash blanc : on relance l'animation CSS
   ui.flash.classList.remove('actif');
   void ui.flash.offsetWidth;
@@ -1356,6 +1591,7 @@ function boucle() {
   if (partie.etat === 'course') {
     partie.vitesse = Math.min(VITESSE_MAX, partie.vitesse + ACCELERATION * dt);
     mettreAJourDash(dt);
+    mettreAJourBonus(dt);
     dz = vitesseEffective() * dt;
     partie.distance += dz;
     avancerPiste(dz);
@@ -1370,7 +1606,7 @@ function boucle() {
     // Game over : le monde est figé, le héros bascule en arrière, les pièces tournent encore
     const { corps } = heros.userData;
     corps.rotation.x += (0.5 - corps.rotation.x) * (1 - Math.exp(-10 * dt));
-    for (const obj of objets) if (obj.userData.type === 'piece') obj.rotation.y += dt * 5;
+    for (const obj of objets) if (obj.userData.aRamasser) obj.rotation.y += dt * 5;
   }
 
   // Effets (tournent aussi sur les écrans d'accueil et de fin)
@@ -1378,6 +1614,7 @@ function boucle() {
   const vitesseVue = partie.etat === 'course' ? vitesseEffective() : 0;
   animerDecorLointain(dt, vitesseVue);
   animerPetales(dt, dz);
+  animerBonus(dt);
   animerParticules(dt, dz);
   animerTrainee(dt, dz, partie.boost);
   const intensiteLignes = Math.max(
@@ -1413,10 +1650,14 @@ redimensionner();
 
 // Tout ce qui est lent est fait pendant le chargement, pour éviter les à-coups en jeu :
 // shaders (y compris ceux de la traînée, encore invisible) et ouverture de la sortie audio.
+// Les bonus aussi sont préparés ici (posés un instant sur la piste, puis mis en réserve).
+for (const type of new Set(TYPES_BONUS)) placer(type, 0, 0);
 rendu.compile(scene, camera);
+rendu.initTexture(textureDouble);
+viderPiste();
 preparerSon();
 rendu.setAnimationLoop(boucle);
 
 window.__jeuDemarre = true;
 // Accès pratique pour le débogage / les tests dans la console
-window.__jeu = { joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, changerCouloir, sauter, lancerDash, demarrer, scoreActuel };
+window.__jeu = { joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel };

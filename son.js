@@ -150,6 +150,21 @@ export const sons = {
     note({ type: 'sine', f: frequence(base + 17), debut: 0.06, duree: 0.25, volume: 0.06 });
   },
 
+  bonus() {
+    [76, 81, 85, 88].forEach((m, i) => note({ type: 'square', f: frequence(m), debut: i * 0.05, duree: 0.14, volume: 0.12 }));
+    note({ type: 'sine', f: frequence(93), debut: 0.2, duree: 0.35, volume: 0.12 });
+  },
+
+  bonusFini() {
+    note({ type: 'triangle', f: frequence(76), duree: 0.12, volume: 0.15 });
+    note({ type: 'triangle', f: frequence(69), debut: 0.1, duree: 0.2, volume: 0.15 });
+  },
+
+  bouclierCasse() {
+    souffle({ duree: 0.3, volume: 0.4, filtre: 'highpass', f: 2500 });
+    note({ type: 'sawtooth', f: 700, fFin: 120, duree: 0.25, volume: 0.18 });
+  },
+
   dash() {
     souffle({ duree: 0.6, volume: 0.35, filtre: 'bandpass', f: 400, fFin: 5000, q: 1.5 });
     note({ type: 'sawtooth', f: 180, fFin: 900, duree: 0.45, volume: 0.1, attaque: 0.05 });
