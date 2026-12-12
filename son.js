@@ -181,6 +181,36 @@ export const sons = {
     [72, 76, 79, 84].forEach((m, i) => note({ type: 'square', f: frequence(m), debut: i * 0.07, duree: 0.18, volume: 0.12 }));
   },
 
+  // --- Mode Course ---
+  decompte(partez) {
+    note({ type: 'square', f: frequence(partez ? 84 : 72), duree: partez ? 0.5 : 0.18, volume: 0.16 });
+  },
+
+  trebuche() {
+    souffle({ duree: 0.25, volume: 0.4, filtre: 'lowpass', f: 1800, fFin: 200 });
+    note({ type: 'sawtooth', f: 420, fFin: 90, duree: 0.35, volume: 0.16 });
+  },
+
+  petales() {
+    souffle({ duree: 0.35, volume: 0.25, filtre: 'bandpass', f: 900, fFin: 3500, q: 1.5 });
+    note({ type: 'sine', f: 500, fFin: 1100, duree: 0.25, volume: 0.15 });
+  },
+
+  encre() {
+    note({ type: 'sine', f: 320, fFin: 70, duree: 0.3, volume: 0.3 });
+    souffle({ debut: 0.08, duree: 0.3, volume: 0.35, filtre: 'lowpass', f: 900, fFin: 180 });
+  },
+
+  tornade() {
+    souffle({ duree: 0.8, volume: 0.35, filtre: 'bandpass', f: 300, fFin: 1600, q: 3 });
+    souffle({ debut: 0.3, duree: 0.6, volume: 0.25, filtre: 'bandpass', f: 1600, fFin: 400, q: 3 });
+  },
+
+  arrivee() {
+    [72, 76, 79, 84, 79, 84].forEach((m, i) =>
+      note({ type: 'square', f: frequence(m), debut: i * 0.11, duree: i === 5 ? 0.6 : 0.16, volume: 0.13 }));
+  },
+
   gameOver() {
     // Choc + petite mélodie descendante
     souffle({ duree: 0.35, volume: 0.45, filtre: 'lowpass', f: 2500, fFin: 200 });

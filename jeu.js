@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { preparer as preparerSon, activer as activerSon, basculerMuet, estMuet, sons, musique } from './son.js';
 import { preparerEnvoi, classementOuvert } from './classement.js';
 import { couleursEquipees, remplirTirelire, boutiqueOuverte, installerBoutique } from './boutique.js';
+import * as course from './course.js';
 
 // ---------------------------------------------------------------------------
 // Réglages
@@ -1161,7 +1162,7 @@ const ui = {
 };
 
 const partie = {
-  etat: 'accueil', // 'accueil' | 'course' | 'fin'
+  etat: 'accueil', // 'accueil' | 'course' | 'fin' (mode infini) | 'rivaux' (mode Course, voir course.js)
   vitesse: VITESSE_DEPART,
   distance: 0,
   pieces: 0,
@@ -1283,6 +1284,26 @@ function demarrer() {
   horloge.getDelta(); // ne pas compter le temps passé sur l'écran
 }
 
+// Mode Course contre 3 rivaux : même piste et même héros, mais tout le reste est dans course.js
+function demarrerRivaux() {
+  if (partie.etat === 'course') return;
+  reinitialiser();
+  viderPiste(); // course.js pose ses propres obstacles
+  partie.etat = 'rivaux';
+  ui.depart.hidden = true;
+  ui.fin.hidden = true;
+  ui.hud.hidden = true;
+  course.lancer();
+  horloge.getDelta();
+}
+
+function retourAccueil() {
+  reinitialiser();
+  viderPiste();
+  partie.etat = 'accueil';
+  ui.depart.hidden = false;
+}
+
 function perdre() {
   partie.etat = 'fin';
   partie.secousse = 0.6;
@@ -1316,18 +1337,21 @@ const joueur = {
   y: 0,
   vy: 0,
   auSol: true,
+  ecart: 0,         // distance latérale jusqu'au couloir visé
   tempsCourse: 0,
 };
 
+const partieLancee = () => partie.etat === 'course' || partie.etat === 'rivaux';
+
 function changerCouloir(direction) {
-  if (partie.etat !== 'course') return;
+  if (!partieLancee() || (partie.etat === 'rivaux' && !course.peutBouger())) return;
   const avant = joueur.couloir;
   joueur.couloir = THREE.MathUtils.clamp(joueur.couloir + direction, -1, 1);
   if (joueur.couloir !== avant) sons.couloir();
 }
 
 function sauter() {
-  if (partie.etat !== 'course') return;
+  if (!partieLancee() || (partie.etat === 'rivaux' && !course.peutSauter())) return;
   if (joueur.auSol) {
     joueur.vy = FORCE_SAUT;
     joueur.auSol = false;
@@ -1340,6 +1364,10 @@ window.addEventListener('keydown', (e) => {
   // Saisie du pseudo, classement ou boutique ouverts, ou bouton choisi au clavier : ce n'est pas pour le jeu
   if (classementOuvert() || boutiqueOuverte() || e.target.closest?.('input')) return;
   if (e.target.closest?.('button') && ['Enter', 'NumpadEnter', 'Space'].includes(e.code)) return;
+  if (partie.etat === 'rivaux' && course.touche(e)) {
+    e.preventDefault();
+    return;
+  }
   switch (e.code) {
     case 'KeyM':
       afficherBoutonSon(basculerMuet());
@@ -1398,7 +1426,7 @@ window.addEventListener('touchstart', (e) => {
   // Le toucher qui lance la partie peut se prolonger en glissé, mais n'est pas un saut
   const depart = partie.etat === 'accueil';
   if (depart) demarrer();
-  if (partie.etat !== 'course') return;
+  if (!partieLancee()) return;
   for (const doigt of e.changedTouches) {
     gestes.set(doigt.identifier, {
       x: doigt.clientX,
@@ -1484,38 +1512,36 @@ ui.rejouer.addEventListener('click', () => {
 // ---------------------------------------------------------------------------
 // Boucle de jeu
 // ---------------------------------------------------------------------------
-function mettreAJourJoueur(dt) {
+// Déplacement d'un coureur (le héros ou un rival). Renvoie true au moment où il atterrit.
+function deplacerCoureur(p, dt) {
   // Déplacement latéral fluide : on rapproche x de la cible de façon exponentielle
-  const cibleX = joueur.couloir * LARGEUR_COULOIR;
-  const ecart = cibleX - joueur.x;
-  joueur.x += ecart * (1 - Math.exp(-VITESSE_LATERALE * dt));
+  p.ecart = p.couloir * LARGEUR_COULOIR - p.x;
+  p.x += p.ecart * (1 - Math.exp(-VITESSE_LATERALE * dt));
 
   // Saut avec gravité
-  if (!joueur.auSol) {
-    joueur.vy -= GRAVITE * dt;
-    joueur.y += joueur.vy * dt;
-    if (joueur.y <= 0) {
-      joueur.y = 0;
-      joueur.vy = 0;
-      joueur.auSol = true;
-      poussiereAtterrissage();
-      sons.atterrissage();
-    }
-  }
+  if (p.auSol) return false;
+  p.vy -= GRAVITE * dt;
+  p.y += p.vy * dt;
+  if (p.y > 0) return false;
+  p.y = 0;
+  p.vy = 0;
+  p.auSol = true;
+  return true;
+}
 
-  // Animation
-  const { corps, brasG, brasD, jambeG, jambeD, pan } = heros.userData;
+function animerCoureur(modele, p, dt, vitesse, attente) {
+  const { corps, brasG, brasD, jambeG, jambeD, pan } = modele.userData;
   // Les foulées accélèrent avec la vitesse
-  joueur.tempsCourse += dt * 13 * Math.sqrt(vitesseEffective() / VITESSE_DEPART);
-  const t = joueur.tempsCourse;
+  p.tempsCourse += dt * 13 * (attente ? 1 : Math.sqrt(vitesse / VITESSE_DEPART));
+  const t = p.tempsCourse;
 
-  if (partie.etat === 'accueil') {
+  if (attente) {
     // Pose d'attente : respiration tranquille
     const souffle = Math.sin(t * 0.25);
     jambeG.rotation.x = jambeD.rotation.x = 0;
     brasG.rotation.x = brasD.rotation.x = 0.1 + souffle * 0.05;
     corps.position.y = souffle * 0.03;
-  } else if (joueur.auSol) {
+  } else if (p.auSol) {
     const balance = Math.sin(t) * 0.9;
     jambeG.rotation.x = balance;
     jambeD.rotation.x = -balance;
@@ -1532,18 +1558,28 @@ function mettreAJourJoueur(dt) {
     corps.position.y = 0;
   }
   // Inclinaison dans les virages + légère penche en avant
-  corps.rotation.z = THREE.MathUtils.clamp(-ecart * 0.25, -0.4, 0.4);
-  corps.rotation.y = THREE.MathUtils.clamp(-ecart * 0.3, -0.5, 0.5);
-  corps.rotation.x = partie.etat === 'accueil' ? 0 : -0.12;
+  corps.rotation.z = THREE.MathUtils.clamp(-p.ecart * 0.25, -0.4, 0.4);
+  corps.rotation.y = THREE.MathUtils.clamp(-p.ecart * 0.3, -0.5, 0.5);
+  corps.rotation.x = attente ? 0 : -0.12;
   pan.rotation.y = Math.sin(t * 0.7) * 0.3;
+}
 
+// Ombre au sol : rétrécit quand on monte
+function ajusterOmbre(ombre, hauteur) {
+  const s = 1 / (1 + hauteur * 0.35);
+  ombre.scale.setScalar(s);
+  ombre.material.opacity = 0.25 * s;
+}
+
+function mettreAJourJoueur(dt, vitesse = vitesseEffective(), attente = partie.etat === 'accueil') {
+  if (deplacerCoureur(joueur, dt)) {
+    poussiereAtterrissage();
+    sons.atterrissage();
+  }
+  animerCoureur(heros, joueur, dt, vitesse, attente);
   heros.position.set(joueur.x, joueur.y, 0);
-
-  // Ombre au sol : rétrécit quand on monte
   ombreSol.position.x = joueur.x;
-  const s = 1 / (1 + joueur.y * 0.35);
-  ombreSol.scale.setScalar(s);
-  ombreSol.material.opacity = 0.25 * s;
+  ajusterOmbre(ombreSol, joueur.y);
 }
 
 function mettreAJourCamera(dt) {
@@ -1588,6 +1624,7 @@ function boucle() {
   const dt = Math.min(horloge.getDelta(), 1 / 20); // évite les grands sauts si l'onglet était en pause
 
   let dz = 0;
+  let vitesseVue = 0;
   if (partie.etat === 'course') {
     partie.vitesse = Math.min(VITESSE_MAX, partie.vitesse + ACCELERATION * dt);
     mettreAJourDash(dt);
@@ -1602,6 +1639,10 @@ function boucle() {
     if (partie.etat === 'course') afficherHud();
   } else if (partie.etat === 'accueil') {
     mettreAJourJoueur(dt);
+  } else if (partie.etat === 'rivaux') {
+    vitesseVue = course.mettreAJour(dt);
+    dz = vitesseVue * dt;
+    avancerPiste(dz);
   } else {
     // Game over : le monde est figé, le héros bascule en arrière, les pièces tournent encore
     const { corps } = heros.userData;
@@ -1611,7 +1652,7 @@ function boucle() {
 
   // Effets (tournent aussi sur les écrans d'accueil et de fin)
   if (partie.etat === 'fin') partie.boost = 0;
-  const vitesseVue = partie.etat === 'course' ? vitesseEffective() : 0;
+  if (partie.etat === 'course') vitesseVue = vitesseEffective();
   animerDecorLointain(dt, vitesseVue);
   animerPetales(dt, dz);
   animerBonus(dt);
@@ -1658,6 +1699,15 @@ viderPiste();
 preparerSon();
 rendu.setAnimationLoop(boucle);
 
+course.installer({
+  scene, camera, joueur, partie, heros, sons, musique,
+  toon, avecContour, bloc, boule, fabriquer, creerHeros,
+  deplacerCoureur, animerCoureur, mettreAJourJoueur, ombreSol, ajusterOmbre,
+  emettre, geoPoussiere, geoEtincelle, briserObstacle,
+  demarrer: demarrerRivaux, retourAccueil,
+  LARGEUR_COULOIR, FORCE_SAUT, HEROS_DEMI_LARGEUR, HEROS_DEMI_PROFONDEUR, largeurPiste,
+});
+
 window.__jeuDemarre = true;
 // Accès pratique pour le débogage / les tests dans la console
-window.__jeu = { joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel };
+window.__jeu = { joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel, course: course.debogage };

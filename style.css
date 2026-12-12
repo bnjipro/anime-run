@@ -746,3 +746,274 @@ dialog.panneau h2 {
   color: #7fffd4;
   white-space: nowrap;
 }
+
+/* --- Mode Course --- */
+#boutonCourse,
+#revanche {
+  background: #ff4f8b;
+  color: #fff;
+}
+
+#encre {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.9s ease-in, transform 0.9s ease-in;
+  transform: translateY(5%);
+}
+
+#encre.actif {
+  opacity: 0.94;
+  transform: none;
+  transition-duration: 0.12s;
+}
+
+#hudCourse {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(620px, 94vw);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.ligne-course {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+}
+
+#placeCourse {
+  min-width: 1.5em;
+  font-size: clamp(46px, 9vw, 68px);
+  line-height: 1;
+  color: #fff;
+  text-align: center;
+  -webkit-text-stroke: 2px #1b1b2f;
+  text-shadow: 4px 4px 0 #1b1b2f;
+}
+
+#placeCourse[data-place="1"] {
+  color: #ffc83d;
+}
+
+#placeCourse.change {
+  animation: change 0.35s ease-out;
+}
+
+@keyframes change {
+  40% {
+    transform: scale(1.35) rotate(-6deg);
+  }
+}
+
+#progression {
+  flex: 1;
+  padding: 8px 14px;
+}
+
+#rail {
+  position: relative;
+  flex: 1;
+  height: 8px;
+  margin: 8px 10px;
+  border-radius: 999px;
+  background: #d9d0ee;
+}
+
+#rail span {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  width: 15px;
+  height: 15px;
+  margin: -7.5px 0 0 -7.5px;
+  border: 2px solid #1b1b2f;
+  border-radius: 50%;
+}
+
+/* Les rivaux sont décalés en hauteur : on voit tout le monde même au coude à coude */
+#rail span:nth-child(2) {
+  top: -5px;
+}
+
+#rail span:nth-child(4) {
+  top: 13px;
+}
+
+#rail .moi {
+  z-index: 0;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  background: #ffe14f;
+}
+
+#infoCourse {
+  padding: 5px 16px;
+  border: 3px solid #1b1b2f;
+  border-radius: 999px;
+  background: #1b1b2f;
+  color: #fff;
+  font-size: 20px;
+  text-align: center;
+}
+
+#infoCourse:empty {
+  display: none;
+}
+
+#infoCourse.danger {
+  background: #ff2d55;
+}
+
+#boutonObjet {
+  position: fixed;
+  bottom: 18px;
+  left: 18px;
+  z-index: 2;
+  width: 88px;
+  height: 88px;
+  border: 4px solid #1b1b2f;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.55);
+  font: inherit;
+  cursor: pointer;
+  box-shadow: 4px 4px 0 #1b1b2f;
+  touch-action: none;
+}
+
+#boutonObjet.plein {
+  background: #ffe14f;
+  animation: pret 0.9s ease-in-out infinite;
+}
+
+#boutonObjet:active {
+  background: #fff;
+}
+
+#iconeObjet {
+  font-size: 48px;
+  line-height: 1;
+}
+
+#boutonObjet kbd {
+  position: absolute;
+  right: -10px;
+  bottom: -8px;
+  padding: 1px 9px;
+  border: 3px solid #1b1b2f;
+  border-radius: 8px;
+  background: #fff;
+  color: #1b1b2f;
+  font: bold 17px "Trebuchet MS", "Segoe UI", sans-serif; /* le Q de Bangers ressemble à un « a » */
+}
+
+#decompte {
+  position: fixed;
+  top: 34%;
+  left: 0;
+  width: 100%;
+  color: #ffe14f;
+  font-size: clamp(60px, min(22vw, 32vh), 200px);
+  line-height: 1;
+  text-align: center;
+  -webkit-text-stroke: 4px #1b1b2f;
+  text-shadow: 6px 6px 0 #ff4f8b;
+  pointer-events: none;
+}
+
+#ecranArrivee {
+  background: rgba(27, 27, 47, 0.35);
+}
+
+#podium {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.marche {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 96px;
+}
+
+.marche .socle {
+  width: 100%;
+  border: 3px solid #1b1b2f;
+  border-radius: 10px 10px 0 0;
+  color: #1b1b2f;
+  font-size: 34px;
+}
+
+.marche.p1 .socle {
+  height: 104px;
+  background: #ffc83d;
+}
+
+.marche.p2 .socle {
+  height: 76px;
+  background: #d5dbea;
+}
+
+.marche.p3 .socle {
+  height: 54px;
+  background: #f0a267;
+}
+
+.marche .moi,
+#quatrieme.moi {
+  padding: 0 10px;
+  border-radius: 999px;
+  background: #ffe14f;
+}
+
+#gainCourse {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 500px), (max-height: 560px) {
+  #ecranArrivee .panneau {
+    max-width: 96vw;
+    gap: 6px;
+    padding: 12px 18px;
+  }
+
+  #ecranArrivee .panneau h1 {
+    margin-bottom: 0;
+    font-size: 38px;
+  }
+
+  .marche.p1 .socle {
+    height: 72px;
+  }
+
+  .marche.p2 .socle {
+    height: 54px;
+  }
+
+  .marche.p3 .socle {
+    height: 42px;
+  }
+
+  .marche .socle {
+    font-size: 26px;
+  }
+
+  #infoCourse {
+    font-size: 17px;
+  }
+}

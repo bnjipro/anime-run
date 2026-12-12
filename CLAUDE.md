@@ -1,6 +1,6 @@
 # Anime Run
 
-Jeu de course sans fin en 3D, style anime, dans le navigateur.
+Jeu de course en 3D, style anime, dans le navigateur : un mode infini et un mode Course contre 3 rivaux.
 
 ## Stack
 - HTML + CSS + JavaScript (modules ES), **aucune installation, pas de npm**.
@@ -11,11 +11,12 @@ Jeu de course sans fin en 3D, style anime, dans le navigateur.
 - `index.html` : page, import map, police Google Fonts (Bangers), score + jauge Dash (HUD),
   canevas des lignes de vitesse, flash, écrans de départ et de fin, message d'erreur.
 - `style.css` : plein écran, interface style manga (bulles, écrans, jauge, flash).
-- `jeu.js` : tout le jeu (scène, piste, héros, contrôles, boucle, redimensionnement).
+- `jeu.js` : le moteur et le mode infini (scène, piste, héros, contrôles, boucle, redimensionnement).
 - `favicon.svg`, `apple-touch-icon.png` (le même en 180 × 180) : icônes du site.
 - `son.js` : effets sonores et musique, synthétisés avec la Web Audio API (aucun fichier audio).
 - `classement.js` : classement en ligne (config Firebase, envoi du score, panneau top 10).
 - `boutique.js` : tirelire, boutique de personnages (liste `LOOKS` : noms, prix, couleurs), aperçu 3D.
+- `course.js` : mode Course (rivaux, objets, parcours, arrivée) ; réglages en haut du fichier.
 - `firestore.rules` : règles de sécurité de la base. Ce fichier n'est pas déployé tout seul :
   après une modification, le recoller dans la console Firebase (Firestore → Règles → Publier).
 
@@ -91,6 +92,19 @@ python3 -m http.server 8000
   règles du jeu. Clés `localStorage` : `animeRun.tirelire`, `animeRun.looksAchetes`,
   `animeRun.lookEquipe`. L'aperçu est un second rendu WebGL, créé à la première ouverture et
   animé seulement quand la boutique est ouverte.
+- Mode Course (`course.js`, bouton « 🏁 Course », `partie.etat === 'rivaux'`) : 2000 m, 4 coureurs.
+  - `jeu.js` prête ses outils via `course.installer()` et appelle `course.mettreAJour(dt)` à chaque
+    image ; l'avancement interne est `phase` (decompte → course → arrivee → resultats).
+    `deplacerCoureur` et `animerCoureur` (dans `jeu.js`) servent au héros et aux rivaux.
+  - Tout est repéré par `d`, la distance depuis le départ. Le parcours entier est tiré au départ
+    (`elements`), mais seuls les éléments proches ont un mesh. Les mêmes obstacles servent à tous.
+  - Réglages : `DIFFICULTE` (`facile` / `normal` / `difficile`, détail dans `NIVEAUX`),
+    `LONGUEUR_COURSE`, `ECART_BOITES`, `CHANCES_OBJETS` (par place), `PIECES_GAGNEES`.
+  - Pas de Game Over, de pièces, de bonus ni de Dash : toucher un obstacle fait trébucher. Le turbo
+    réutilise les effets du Dash (`partie.boost`). Un objet sans cible n'est pas consommé.
+  - La touche Q est lue par sa lettre (`e.key`), pas son emplacement : sur AZERTY, le Q est à
+    l'emplacement `KeyA` (qui sert à aller à gauche dans le mode infini).
+  - `__jeu.course` (console) : coureurs, éléments, et `mettreAJour(dt)` pour accélérer une course.
 - La vitesse monte de `VITESSE_DEPART` à `VITESSE_MAX` (`ACCELERATION` par seconde).
 - Performance mesurée (Chrome, Apple M5, sans limite d'images) : ~500 images/s.
 - Rendu toon : `MeshToonMaterial` avec un dégradé à 3 paliers (`gradientMap`) et

@@ -1,0 +1,921 @@
+// Anime Run — mode « Course » : 2000 m contre 3 rivaux, avec des objets à ramasser.
+//
+// jeu.js prête la scène, le héros et la piste (voir « installer ») et appelle mettreAJour() à
+// chaque image tant que partie.etat vaut 'rivaux'. Le mode infini n'utilise rien d'ici.
+// Tout se repère par « d », la distance depuis le départ ; le joueur est affiché en z = 0,
+// donc un élément placé en d apparaît en z = joueur.d - d.
+import * as THREE from 'three';
+import { remplirTirelire } from './boutique.js';
+
+// ---------------------------------------------------------------------------
+// Réglages
+// ---------------------------------------------------------------------------
+const DIFFICULTE = 'normal';        // 'facile', 'normal' ou 'difficile'
+const LONGUEUR_COURSE = 2000;       // mètres
+const ECART_BOITES = 170;           // mètres entre deux rangées de boîtes (plus petit = plus d'objets)
+
+// vitesse : par rapport à la mienne ; erreur : chance de rater une rangée d'obstacles ;
+// elastique : un rival loin devant ralentit, loin derrière il accélère (0.06 = 6 % au plus) ;
+// attenteObjet : secondes avant de se servir d'un objet
+const NIVEAUX = {
+  facile: { vitesse: 0.95, erreur: 0.24, elastique: 0.05, attenteObjet: [4, 9] },
+  normal: { vitesse: 0.99, erreur: 0.14, elastique: 0.06, attenteObjet: [2, 6] },
+  difficile: { vitesse: 1.03, erreur: 0.06, elastique: 0.06, attenteObjet: [1, 3] },
+};
+
+const VITESSE_COURSE = 22;          // mètres par seconde (2000 m ≈ 1 min 35)
+const ECART_RANGEES = [0.8, 1.35];  // temps entre deux rangées d'obstacles, en secondes
+const PROBA_BARRIERE = 0.35;
+const PROBA_BLOC = 0.35;
+
+const DUREE_TREBUCHE = 1.5;         // secondes
+const VITESSE_TREBUCHE = 0.35;      // vitesse × 0,35 en trébuchant
+const REPIT = 1;                    // secondes sans danger après avoir trébuché
+const DUREE_TURBO = 2;
+const VITESSE_TURBO = 1.6;
+const DUREE_ENCRE = 4;
+const VITESSE_ENCRE = 0.78;         // l'encre ralentit les rivaux (le joueur, lui, a l'écran taché)
+const ERREUR_ENCRE = 0.15;          // et les rend plus maladroits
+const VITESSE_BOMBE = 22;           // en plus de la vitesse de course
+const DUREE_BOMBE = 2.5;
+const PORTEE_TORNADE = 50;          // mètres, devant ou derrière
+const REAPPARITION_BOITE = 1;       // secondes : le suivant peut aussi se servir
+
+const PIECES_GAGNEES = [50, 30, 20, 10]; // 1er, 2e, 3e, 4e
+
+const OBJETS = {
+  petales: { icone: '🌸', nom: 'Bombe de pétales' },
+  encre: { icone: '🦑', nom: "Nuage d'encre" },
+  tornade: { icone: '🌪️', nom: 'Tornade' },
+  turbo: { icone: '⚡', nom: 'Turbo' },
+};
+// Chances de chaque objet selon la place (1er → 4e) : les derniers ont les meilleurs
+const CHANCES_OBJETS = [
+  { petales: 55, tornade: 45, encre: 0, turbo: 0 },
+  { petales: 45, tornade: 25, encre: 15, turbo: 15 },
+  { petales: 25, tornade: 15, encre: 30, turbo: 30 },
+  { petales: 10, tornade: 5, encre: 35, turbo: 50 },
+];
+
+// « depart » : couloir et avance sur la grille
+const RIVAUX = [
+  {
+    nom: 'Nalou', teinte: '#2f8bff', depart: [-1, 2.5],
+    couleurs: {
+      cheveux: 0x2f8bff, haut: 0xffffff, bande: 0x2f8bff, short: 0x1c3f94, pois: 0x9fe0ff,
+      echarpe: 0x18d0d8, tongs: 0xffffff, elastique: 0x1c3f94, verres: 0x9fe0ff,
+    },
+  },
+  {
+    nom: 'Tiloé', teinte: '#35c46a', depart: [1, 2.5],
+    couleurs: {
+      cheveux: 0x35c46a, haut: 0x8a4b2a, bande: 0xfff3c4, short: 0xfff3c4, pois: 0x35c46a,
+      echarpe: 0xffe14f, tongs: 0x8a4b2a, elastique: 0xffe14f, verres: 0xfff3c4,
+    },
+  },
+  {
+    nom: 'Zirka', teinte: '#a14bff', depart: [0, 6],
+    couleurs: {
+      cheveux: 0xa14bff, haut: 0x2b2b3d, bande: 0xff6fd0, short: 0xff6fd0, pois: 0x2b2b3d,
+      echarpe: 0xffffff, tongs: 0xa14bff, elastique: 0xff6fd0, verres: 0xe0b8ff,
+    },
+  },
+];
+
+const NOM_PLACE = ['1er', '2e', '3e', '4e'];
+const COULOIRS = [-1, 0, 1];
+const VISIBLE_DEVANT = 118;         // au-delà, tout est caché par la brume
+const VISIBLE_DERRIERE = 8;
+
+const hasard = (a, b) => a + Math.random() * (b - a);
+const auHasard = (liste) => liste[Math.floor(Math.random() * liste.length)];
+const borner = THREE.MathUtils.clamp;
+const niveau = NIVEAUX[DIFFICULTE];
+
+// ---------------------------------------------------------------------------
+// État
+// ---------------------------------------------------------------------------
+let o = null;                       // outils prêtés par jeu.js
+let monde = null;                   // objets 3D, créés à la première course
+let phase = 'arret';                // 'arret' | 'decompte' | 'course' | 'arrivee' | 'resultats'
+let temps = 0;                      // secondes depuis le départ (négatif pendant le décompte)
+let finDans = 0;                    // secondes avant l'écran d'arrivée
+let coureurs = [];
+let moi = null;
+let elements = [];                  // obstacles et boîtes de toute la course, triés par distance
+let bombes = [];
+
+const ui = Object.fromEntries([
+  'hudCourse', 'placeCourse', 'rail', 'infoCourse', 'boutonObjet', 'iconeObjet', 'decompte', 'encre',
+  'ecranArrivee', 'titreArrivee', 'podium', 'quatrieme', 'piecesCourse', 'revanche', 'accueilCourse', 'boutonCourse',
+].map((id) => [id, document.getElementById(id)]));
+
+function creerCoureur(nom, teinte, modele, p, d, rival) {
+  return {
+    nom, teinte, modele, p, d, rival,
+    v: 0,
+    objet: null,
+    trebuche: 0, repit: 0, turbo: 0, encre: 0, tornade: 0, // secondes restantes
+    arrivee: null,                  // temps à l'arrivée
+    // Pilotage des rivaux
+    reflexion: 0, rangeeVue: -1, distrait: false, attenteObjet: 0,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Objets 3D
+// ---------------------------------------------------------------------------
+function textureTexte(texte, couleur, fond, l = 256, h = 96) {
+  const canevas = document.createElement('canvas');
+  canevas.width = l;
+  canevas.height = h;
+  const c = canevas.getContext('2d');
+  if (fond) {
+    c.fillStyle = fond;
+    c.fillRect(0, 0, l, h);
+  }
+  c.font = `${h * 0.72}px Bangers, "Trebuchet MS", sans-serif`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.lineJoin = 'round';
+  c.lineWidth = h * 0.16;
+  c.strokeStyle = '#1b1b2f';
+  c.strokeText(texte, l / 2, h * 0.54);
+  c.fillStyle = couleur;
+  c.fillText(texte, l / 2, h * 0.54);
+  const texture = new THREE.CanvasTexture(canevas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function damier(colonnes, lignes) {
+  const canevas = document.createElement('canvas');
+  canevas.width = colonnes;
+  canevas.height = lignes;
+  const c = canevas.getContext('2d');
+  for (let i = 0; i < colonnes * lignes; i++) {
+    const x = i % colonnes;
+    const y = Math.floor(i / colonnes);
+    c.fillStyle = (x + y) % 2 ? '#1b1b2f' : '#ffffff';
+    c.fillRect(x, y, 1, 1);
+  }
+  const texture = new THREE.CanvasTexture(canevas);
+  texture.magFilter = THREE.NearestFilter;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function creerLigne(d) {
+  const ligne = new THREE.Mesh(
+    new THREE.PlaneGeometry(o.largeurPiste, 2),
+    new THREE.MeshBasicMaterial({ map: damier(14, 4) }),
+  );
+  ligne.rotation.x = -Math.PI / 2;
+  ligne.position.set(0, 0.03, -d);
+  return ligne;
+}
+
+function creerArche(d) {
+  const arche = new THREE.Group();
+  const x = o.largeurPiste / 2 + 0.5;
+  for (const cote of [-1, 1]) {
+    const poteau = o.bloc(0.5, 6.4, 0.5, 0xff4f8b);
+    poteau.position.set(cote * x, 3.2, 0);
+    arche.add(poteau);
+  }
+  const panneau = o.bloc(x * 2 + 0.5, 1.5, 0.4, 0xffffff);
+  panneau.position.y = 6.2;
+  const texte = new THREE.Mesh(
+    new THREE.PlaneGeometry(x * 2 + 0.3, 1.4),
+    new THREE.MeshBasicMaterial({ map: textureTexte('ARRIVÉE', '#ffe14f', '#ff4f8b', 768, 144) }),
+  );
+  texte.position.set(0, 6.2, 0.22);
+  arche.add(panneau, texte);
+  arche.position.z = -d;
+  return arche;
+}
+
+function fabriquerElement(type) {
+  if (type !== 'boite') return o.fabriquer(type); // mêmes obstacles que le mode infini
+  const boite = new THREE.Group();
+  const cube = new THREE.Mesh(monde.geoBoite, monde.matBoite);
+  boite.add(o.avecContour(cube, 0.06));
+  return boite;
+}
+
+// Effets accrochés à chaque coureur : ombre, tornade, nuage d'encre
+function creerEffets() {
+  const groupe = new THREE.Group();
+  const tornade = new THREE.Group();
+  for (let i = 0; i < 5; i++) {
+    const anneau = new THREE.Mesh(monde.geoAnneau, monde.matTornade);
+    anneau.scale.setScalar(0.55 + i * 0.22);
+    anneau.position.set(Math.sin(i * 1.7) * 0.15, 0.25 + i * 0.6, 0);
+    anneau.rotation.x = Math.PI / 2 + Math.sin(i * 2.1) * 0.2;
+    tornade.add(anneau);
+  }
+  const encre = new THREE.Group();
+  for (const [x, y, z, r] of [[0, 2.5, 0.1, 0.55], [-0.5, 2.3, 0, 0.36], [0.5, 2.35, 0.1, 0.4], [0.1, 2.9, 0, 0.36]]) {
+    const b = o.boule(r, 0x2a2140, false);
+    b.castShadow = false;
+    b.position.set(x, y, z);
+    encre.add(b);
+  }
+  groupe.add(tornade, encre);
+  groupe.userData = { tornade, encre };
+  o.scene.add(groupe);
+  return groupe;
+}
+
+// Créé à la première course seulement : le mode infini n'est pas alourdi
+function creerMonde() {
+  const texturePoint = textureTexte('?', '#ffffff', '#ff8a1f', 128, 128);
+  monde = {
+    piste: new THREE.Group(),       // tout ce qui est posé au sol : il suffit de faire avancer le groupe
+    reserve: { barriere: [], bloc: [], boite: [], bombe: [] },
+    geoBoite: new THREE.BoxGeometry(1, 1, 1),
+    matBoite: new THREE.MeshBasicMaterial({ map: texturePoint }),
+    geoAnneau: new THREE.TorusGeometry(1, 0.09, 8, 28),
+    matTornade: new THREE.MeshBasicMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.8, depthWrite: false }),
+  };
+  monde.piste.add(creerLigne(0), creerLigne(LONGUEUR_COURSE), creerArche(LONGUEUR_COURSE));
+  o.scene.add(monde.piste);
+
+  monde.rivaux = RIVAUX.map((r) => {
+    const modele = o.creerHeros(r.couleurs);
+    modele.traverse((m) => { m.castShadow = false; }); // une ombre ronde suffit, et c'est plus léger
+    const etiquette = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: textureTexte(r.nom, r.teinte), fog: false, depthWrite: false }),
+    );
+    modele.add(etiquette);
+    const ombre = new THREE.Mesh(o.ombreSol.geometry, o.ombreSol.material.clone());
+    ombre.rotation.x = -Math.PI / 2;
+    o.scene.add(modele, ombre);
+    return { modele, etiquette, ombre, effets: creerEffets() };
+  });
+  monde.mesEffets = creerEffets();
+}
+
+const zDe = (d) => moi.d - d;
+
+function afficherElements() {
+  monde.piste.position.z = moi.d;
+  for (const e of elements) {
+    const visible = !e.brise && e.d < moi.d + VISIBLE_DEVANT && e.d > moi.d - VISIBLE_DERRIERE;
+    if (visible && !e.mesh) {
+      e.mesh = monde.reserve[e.type].pop() ?? fabriquerElement(e.type);
+      e.mesh.position.set(e.couloir * o.LARGEUR_COULOIR, e.type === 'boite' ? 1.1 : 0, -e.d);
+      monde.piste.add(e.mesh);
+    } else if (!visible && e.mesh) {
+      rangerElement(e);
+    }
+    if (e.mesh && e.type === 'boite') {
+      e.mesh.visible = temps >= e.absenteJusqua;
+      e.mesh.rotation.y = temps * 2 + e.couloir;
+      e.mesh.position.y = 1.1 + Math.sin(temps * 3 + e.couloir) * 0.12;
+    }
+  }
+}
+
+function rangerElement(e) {
+  monde.piste.remove(e.mesh);
+  monde.reserve[e.type].push(e.mesh);
+  e.mesh = null;
+}
+
+function afficherRival(c) {
+  const { modele, etiquette, ombre } = c.trois;
+  const z = zDe(c.d);
+  // Entre le joueur et la caméra, un rival cacherait le héros et la piste
+  const visible = z < 2.5 && z > -VISIBLE_DEVANT;
+  modele.visible = ombre.visible = visible;
+  if (!visible) return;
+  modele.position.set(c.p.x, c.p.y, z);
+  ombre.position.set(c.p.x, 0.02, z);
+  o.ajusterOmbre(ombre, c.p.y);
+  // Le prénom reste lisible de loin
+  const taille = borner((o.camera.position.z - z) / 13, 0.8, 3.6);
+  etiquette.scale.set(1.9 * taille, 0.71 * taille, 1);
+  etiquette.position.y = 3 + 0.36 * taille;
+}
+
+function afficherEffets(c, dt) {
+  const { corps } = c.modele.userData;
+  if (c.trebuche > 0) {
+    // Le coureur part en avant, se rattrape et titube
+    const t = 1 - c.trebuche / DUREE_TREBUCHE;
+    corps.rotation.x = -1.15 * Math.sin(Math.PI * Math.min(1, t * 1.15)) - 0.1;
+    corps.rotation.z = Math.sin(t * 22) * 0.3 * (1 - t);
+  }
+  if (c.tornade > 0) corps.rotation.y = c.tornade * 16;
+
+  const { effets } = c.trois;
+  const z = zDe(c.d);
+  effets.position.set(c.p.x, c.p.y, z);
+  effets.userData.tornade.visible = c.tornade > 0;
+  effets.userData.tornade.rotation.y += dt * 14;
+  effets.userData.encre.visible = c.rival && c.encre > 0 && c.modele.visible;
+
+  if (c.turbo > 0 && z < 5 && z > -80 && Math.random() < dt * 60) {
+    o.emettre(o.geoEtincelle, Math.random() < 0.5 ? 0xffe14f : 0x3ee8ff, c.p.x + hasard(-0.5, 0.5), c.p.y + hasard(0.2, 2), z + 0.4,
+      0, hasard(0, 1), hasard(2, 5), 0.4, 1.6, -0.7, 0, true);
+  }
+}
+
+function eclat(couleurs, x, y, z, nombre = 16, force = 5) {
+  for (let i = 0; i < nombre; i++) {
+    const a = (i / nombre) * Math.PI * 2;
+    o.emettre(i % 2 ? o.geoPoussiere : o.geoEtincelle, couleurs[i % couleurs.length], x, y, z,
+      Math.cos(a) * hasard(0.5, 1) * force, Math.sin(a) * hasard(0.5, 1) * force + 1, hasard(-2, 2),
+      hasard(0.5, 0.9), hasard(0.8, 1.5), -0.5, 6, true);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Parcours : une rangée laisse toujours un couloir libre, les boîtes sont sans obstacle autour
+// ---------------------------------------------------------------------------
+function creerParcours() {
+  elements = [];
+  let rangee = 0;
+  const ajouter = (type, couloir, d) => elements.push({ type, couloir, d, rangee, brise: false, absenteJusqua: -9, mesh: null });
+
+  const boites = [];
+  for (let d = 90; d < LONGUEUR_COURSE - 60; d += ECART_BOITES) boites.push(d);
+  for (const d of boites) {
+    for (const c of COULOIRS) ajouter('boite', c, d);
+  }
+
+  for (let d = 50; d < LONGUEUR_COURSE - 25; d += VITESSE_COURSE * hasard(...ECART_RANGEES)) {
+    const boite = boites.find((b) => Math.abs(b - d) < 10);
+    if (boite !== undefined) d = boite + 10;
+    rangee++;
+    const libre = auHasard(COULOIRS);
+    const autres = COULOIRS.filter((c) => c !== libre);
+    let pose = false;
+    for (const c of autres) {
+      const r = Math.random();
+      if (r > PROBA_BARRIERE + PROBA_BLOC) continue;
+      ajouter(r < PROBA_BARRIERE ? 'barriere' : 'bloc', c, d);
+      pose = true;
+    }
+    if (!pose) ajouter('barriere', auHasard(autres), d);
+  }
+  elements.sort((a, b) => a.d - b.d);
+}
+
+const DEMI_PROFONDEUR = { barriere: 0.15, bloc: 0.5, boite: 0.6 };
+const HAUTEUR = { barriere: 0.75, bloc: 2.8 };
+
+// Teste toute la distance parcourue pendant l'image, pour ne rien traverser à grande vitesse
+function verifierContacts(c, avant) {
+  const demiX = o.LARGEUR_COULOIR * 0.41 + o.HEROS_DEMI_LARGEUR;
+  for (const e of elements) {
+    const marge = DEMI_PROFONDEUR[e.type] + o.HEROS_DEMI_PROFONDEUR;
+    if (e.d + marge < avant) continue;
+    if (e.d - marge > c.d) break; // triés : les suivants sont encore plus loin
+    if (e.brise || Math.abs(e.couloir * o.LARGEUR_COULOIR - c.p.x) > demiX) continue;
+    if (e.type === 'boite') {
+      if (!c.objet && temps >= e.absenteJusqua) prendreBoite(c, e);
+    } else if (c.p.y < HAUTEUR[e.type]) {
+      briser(e);
+      trebucher(c);
+    }
+  }
+}
+
+function briser(e) {
+  e.brise = true;
+  if (!e.mesh) return;
+  // briserObstacle attend une position dans la scène, pas dans le groupe de la piste
+  const position = e.mesh.position.clone();
+  position.z = zDe(e.d);
+  o.briserObstacle({ position, userData: e.mesh.userData });
+  rangerElement(e);
+}
+
+function trebucher(c) {
+  if (c.trebuche > 0 || c.repit > 0 || c.arrivee !== null) return false;
+  c.trebuche = DUREE_TREBUCHE;
+  c.turbo = 0;
+  if (c === moi) {
+    o.sons.trebuche();
+    o.partie.secousse = 0.4;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Objets
+// ---------------------------------------------------------------------------
+// Ordre de la course : d'abord ceux qui sont arrivés, puis les autres par distance
+function classement() {
+  return [...coureurs].sort((a, b) => (a.arrivee ?? Infinity) - (b.arrivee ?? Infinity) || b.d - a.d);
+}
+// (Infinity - Infinity vaut NaN, donc « faux » : on passe bien à la distance)
+
+function tirerObjet(place) {
+  const chances = Object.entries(CHANCES_OBJETS[place]);
+  let r = Math.random() * chances.reduce((somme, [, poids]) => somme + poids, 0);
+  for (const [nom, poids] of chances) {
+    r -= poids;
+    if (r < 0) return nom;
+  }
+  return chances[0][0];
+}
+
+function prendreBoite(c, boite) {
+  boite.absenteJusqua = temps + REAPPARITION_BOITE;
+  c.objet = tirerObjet(classement().indexOf(c));
+  c.attenteObjet = hasard(...niveau.attenteObjet);
+  if (boite.mesh) eclat([0xff8a1f, 0xffffff, 0xffe14f], c.p.x, 1.2, zDe(boite.d), 12, 4);
+  if (c === moi) {
+    o.sons.bonus();
+    informer(`${OBJETS[c.objet].icone} ${OBJETS[c.objet].nom}`);
+  }
+}
+
+const enCourse = (c) => c.arrivee === null;
+const rivauxDevant = (c) => coureurs.filter((a) => a !== c && enCourse(a) && a.d > c.d);
+function plusProche(c) {
+  return coureurs
+    .filter((a) => a !== c && enCourse(a) && a.tornade === 0 && Math.abs(a.d - c.d) < PORTEE_TORNADE)
+    .sort((a, b) => Math.abs(a.d - c.d) - Math.abs(b.d - c.d))[0];
+}
+
+// Sans cible, l'objet n'est pas gaspillé : on le garde. Renvoie true si l'objet a servi.
+function utiliserObjet(c) {
+  if (!c.objet || !enCourse(c)) return false;
+  const { objet } = c;
+  if (objet === 'turbo') {
+    c.turbo = DUREE_TURBO;
+    c.trebuche = 0;
+    if (c === moi) o.sons.dash();
+  } else if (objet === 'petales') {
+    if (!rivauxDevant(c).length) return false;
+    lancerBombe(c);
+  } else if (objet === 'encre') {
+    const cibles = rivauxDevant(c);
+    if (!cibles.length) return false;
+    for (const cible of cibles) {
+      cible.encre = DUREE_ENCRE;
+      if (cible === moi) {
+        tacherEcran();
+        informer(`🦑 ${c.nom} t'a couvert d'encre !`, true);
+      }
+    }
+    if (c === moi || cibles.includes(moi)) o.sons.encre();
+  } else {
+    const cible = plusProche(c);
+    if (!cible) return false;
+    pousser(cible);
+    if (c === moi || cible === moi) o.sons.tornade();
+    if (cible === moi) informer(`🌪️ Tornade de ${c.nom} !`, true);
+    else if (c === moi) informer(`🌪️ ${cible.nom} s'envole !`);
+  }
+  c.objet = null;
+  return true;
+}
+
+function utiliserMonObjet() {
+  if (phase !== 'course' || !moi.objet) return;
+  const { objet } = moi;
+  if (!utiliserObjet(moi)) informer(objet === 'tornade' ? 'Personne à proximité !' : 'Personne devant toi !');
+}
+
+// Vers un couloir voisin, de préférence sans obstacle juste à côté
+function pousser(c) {
+  const voisins = COULOIRS.filter((l) => Math.abs(l - c.p.couloir) === 1);
+  const surs = voisins.filter((l) => !obstacleDevant(c, l, 9));
+  c.p.couloir = auHasard(surs.length ? surs : voisins);
+  c.tornade = 0.8;
+  c.reflexion = 0.8; // un rival met un moment à reprendre ses esprits
+}
+
+function lancerBombe(c) {
+  const mesh = monde.reserve.bombe.pop() ?? fabriquerBombe();
+  o.scene.add(mesh);
+  bombes.push({ lanceur: c, d: c.d + 1, x: c.p.couloir * o.LARGEUR_COULOIR, v: Math.max(c.v, VITESSE_COURSE) + VITESSE_BOMBE, vie: DUREE_BOMBE, mesh });
+  if (c === moi) o.sons.petales();
+}
+
+function fabriquerBombe() {
+  const bombe = new THREE.Group();
+  bombe.add(o.boule(0.28, 0xffe14f));
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const petale = o.boule(0.26, i % 2 ? 0xff8fbf : 0xffb3d1);
+    petale.scale.z = 0.5;
+    petale.position.set(Math.cos(a) * 0.4, Math.sin(a) * 0.4, 0);
+    bombe.add(petale);
+  }
+  return bombe;
+}
+
+function avancerBombes(dt) {
+  for (let i = bombes.length - 1; i >= 0; i--) {
+    const b = bombes[i];
+    const avant = b.d;
+    b.d += b.v * dt;
+    b.vie -= dt;
+    const z = zDe(b.d);
+    b.mesh.position.set(b.x, 1.2, z);
+    b.mesh.rotation.z += dt * 12;
+    b.mesh.visible = z > -VISIBLE_DEVANT && z < 6;
+    const touche = coureurs.find((c) => c !== b.lanceur && enCourse(c)
+      && Math.abs(c.p.x - b.x) < 1.1 && c.d > avant - 0.8 && c.d < b.d + 0.8);
+    if (touche) {
+      const tombe = trebucher(touche);
+      if (z > -VISIBLE_DEVANT) eclat([0xffb3d1, 0xff8fbf, 0xffffff], touche.p.x, 1.4, zDe(touche.d), 24, 7);
+      if (b.lanceur === moi) {
+        o.sons.bouclierCasse();
+        if (tombe) informer(`🌸 ${touche.nom} trébuche !`);
+      } else if (touche === moi && tombe) informer(`🌸 Touché par ${b.lanceur.nom} !`, true);
+    } else if (b.lanceur !== moi && enCourse(moi) && Math.abs(moi.p.x - b.x) < 1.1 && moi.d > b.d && moi.d - b.d < 45) {
+      informer('🌸 Bombe derrière toi !', true, 0.3); // laisse le temps de changer de couloir
+    }
+    if (touche || b.vie <= 0) retirerBombe(i);
+  }
+}
+
+function retirerBombe(i) {
+  const [b] = bombes.splice(i, 1);
+  o.scene.remove(b.mesh);
+  monde.reserve.bombe.push(b.mesh);
+}
+
+// ---------------------------------------------------------------------------
+// Pilotage des rivaux
+// ---------------------------------------------------------------------------
+function obstacleDevant(c, couloir, portee) {
+  return elements.find((e) => e.type !== 'boite' && !e.brise && (couloir === null || e.couloir === couloir)
+    && e.d > c.d - 0.8 && e.d < c.d + portee);
+}
+
+function piloter(c, dt) {
+  const portee = Math.max(12, c.v * 1.4);
+  // À chaque nouvelle rangée, le rival peut être distrait : il ne fera rien pour l'éviter
+  const prochain = obstacleDevant(c, null, portee);
+  if (prochain && prochain.rangee !== c.rangeeVue) {
+    c.rangeeVue = prochain.rangee;
+    c.distrait = Math.random() < niveau.erreur + (c.encre > 0 ? ERREUR_ENCRE : 0);
+  }
+
+  c.reflexion -= dt;
+  if (!c.distrait && c.reflexion <= 0) {
+    c.reflexion = hasard(0.12, 0.28);
+    choisirCouloir(c, portee);
+  }
+
+  const devant = obstacleDevant(c, c.p.couloir, portee);
+  if (!c.distrait && c.p.auSol && c.trebuche === 0 && devant?.type === 'barriere' && devant.d - c.d < c.v * 0.33) {
+    c.p.vy = o.FORCE_SAUT;
+    c.p.auSol = false;
+  }
+
+  if (c.objet) {
+    c.attenteObjet -= dt;
+    if (c.attenteObjet <= 0 && bonMoment(c)) utiliserObjet(c);
+  }
+}
+
+function choisirCouloir(c, portee) {
+  const note = (couloir) => {
+    const obstacle = obstacleDevant(c, couloir, portee);
+    let n = obstacle ? obstacle.d - c.d : portee;
+    if (obstacle?.type === 'barriere') n += 5; // ça se saute
+    n -= Math.abs(couloir - c.p.couloir) * 3;
+    // Éviter de courir dans un autre coureur, ou de se coller entre le joueur et la caméra
+    if (coureurs.some((a) => a !== c && a.p.couloir === couloir && Math.abs(a.d - c.d) < (a === moi ? 7 : 4))) n -= 9;
+    if (!c.objet && elements.some((e) => e.type === 'boite' && e.couloir === couloir && temps >= e.absenteJusqua
+      && e.d > c.d + 3 && e.d < c.d + portee)) n += 4;
+    return n + hasard(0, 2);
+  };
+  const meilleur = COULOIRS.map((l) => ({ l, n: note(l) })).sort((a, b) => b.n - a.n)[0].l;
+  if (meilleur === c.p.couloir) return;
+  const suivant = c.p.couloir + Math.sign(meilleur - c.p.couloir);
+  if (!obstacleDevant(c, suivant, Math.max(2, c.v * 0.22))) c.p.couloir = suivant; // sinon, attendre que ça passe
+}
+
+function bonMoment(c) {
+  if (c.trebuche > 0) return false;
+  if (c.objet === 'petales') {
+    return rivauxDevant(c).some((a) => a.p.couloir === c.p.couloir && a.d - c.d > 4 && a.d - c.d < 38 && a.repit === 0);
+  }
+  if (c.objet === 'tornade') return Math.abs((plusProche(c)?.d ?? Infinity) - c.d) < 25;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Déroulement
+// ---------------------------------------------------------------------------
+function vitesseVisee(c) {
+  if (c.arrivee !== null) {
+    // Après la ligne, chacun s'arrête à un endroit différent : le premier va le plus loin
+    const rang = classement().indexOf(c);
+    return Math.max(0, (LONGUEUR_COURSE + 19 - rang * 4 - c.d) * 2.5);
+  }
+  let v = VITESSE_COURSE;
+  if (c.rival) {
+    v *= niveau.vitesse * (1 + niveau.elastique * borner((moi.d - c.d) / 60, -1, 1));
+    if (c.encre > 0) v *= VITESSE_ENCRE;
+  }
+  if (c.turbo > 0) v *= VITESSE_TURBO;
+  if (c.trebuche > 0) v *= VITESSE_TREBUCHE;
+  return v;
+}
+
+const baisser = (valeur, dt) => Math.max(0, valeur - dt);
+
+function avancerCoureur(c, dt) {
+  if (c.trebuche > 0) {
+    c.trebuche = baisser(c.trebuche, dt);
+    if (c.trebuche === 0) c.repit = REPIT;
+  } else c.repit = baisser(c.repit, dt);
+  for (const cle of ['turbo', 'encre', 'tornade']) c[cle] = baisser(c[cle], dt);
+
+  if (c.rival && enCourse(c)) piloter(c, dt);
+
+  const avant = c.d;
+  const visee = vitesseVisee(c);
+  c.v = c.arrivee !== null ? Math.min(c.v, visee) : c.v + (visee - c.v) * (1 - Math.exp(-5 * dt));
+  c.d += c.v * dt;
+
+  const attente = c.v < 0.8;
+  if (c.rival) {
+    o.deplacerCoureur(c.p, dt);
+    o.animerCoureur(c.modele, c.p, dt, c.v, attente);
+  } else o.mettreAJourJoueur(dt, c.v, attente);
+
+  if (enCourse(c)) {
+    verifierContacts(c, avant);
+    if (c.d >= LONGUEUR_COURSE) {
+      // Instant exact du passage, pour départager deux arrivées dans la même image
+      c.arrivee = temps - (c.d - LONGUEUR_COURSE) / c.v;
+      c.trebuche = c.turbo = c.encre = 0;
+      c.objet = null;
+    }
+  }
+}
+
+// Appelé par jeu.js à chaque image. Renvoie la vitesse du joueur, qui fait défiler le décor.
+export function mettreAJour(dt) {
+  temps += dt;
+  if (phase === 'decompte') {
+    afficherDecompte();
+    if (temps >= 0) phase = 'course';
+  }
+
+  if (phase === 'decompte') {
+    for (const c of coureurs) {
+      if (c.rival) o.animerCoureur(c.modele, c.p, dt, 0, true);
+    }
+    o.mettreAJourJoueur(dt, 0, true);
+  } else {
+    for (const c of coureurs) avancerCoureur(c, dt);
+    avancerBombes(dt);
+    if (temps > 0.8) ui.decompte.hidden = true;
+  }
+
+  if (phase === 'course' && moi.arrivee !== null) franchirLigne();
+  else if (phase === 'arrivee') {
+    finDans -= dt;
+    if (finDans <= 0) afficherResultats();
+  }
+
+  // Le turbo reprend les effets du Dash : traînée, champ de vision, lignes de vitesse
+  const { partie } = o;
+  partie.boost += ((moi.turbo > 0 ? 1 : 0) - partie.boost) * (1 - Math.exp(-8 * dt));
+  if (partie.boost < 0.001) partie.boost = 0;
+
+  afficherElements();
+  for (const c of coureurs) {
+    if (c.rival) afficherRival(c);
+    afficherEffets(c, dt);
+  }
+  afficherHud(dt);
+  return moi.v;
+}
+
+export function lancer() {
+  if (!monde) creerMonde();
+  nettoyer();
+  creerParcours();
+  moi = creerCoureur('Moi', '#ffe14f', o.heros, o.joueur, 0, false);
+  moi.trois = { effets: monde.mesEffets };
+  coureurs = [moi, ...RIVAUX.map((r, i) => {
+    const [couloir, d] = r.depart;
+    const p = { couloir, x: couloir * o.LARGEUR_COULOIR, y: 0, vy: 0, auSol: true, ecart: 0, tempsCourse: hasard(0, 9) };
+    const c = creerCoureur(r.nom, r.teinte, monde.rivaux[i].modele, p, d, true);
+    c.trois = monde.rivaux[i];
+    return c;
+  })];
+  phase = 'decompte';
+  temps = -3;
+  dernierChiffre = null;
+  dernierePlace = -1;
+  ui.hudCourse.hidden = ui.boutonObjet.hidden = false;
+  ui.ecranArrivee.hidden = true;
+  afficherElements();
+}
+
+// Retire tout ce que la course a posé dans la scène
+function nettoyer() {
+  for (const e of elements) if (e.mesh) rangerElement(e);
+  elements = [];
+  while (bombes.length) retirerBombe(0);
+  ui.encre.classList.remove('actif');
+  informer('');
+}
+
+function quitter() {
+  nettoyer();
+  phase = 'arret';
+  for (const { modele, ombre, effets } of monde.rivaux) {
+    modele.visible = ombre.visible = effets.userData.tornade.visible = effets.userData.encre.visible = false;
+  }
+  monde.mesEffets.userData.tornade.visible = false;
+  monde.piste.position.z = -500; // lignes et arche hors de vue, pour le mode infini
+  ui.hudCourse.hidden = ui.boutonObjet.hidden = ui.decompte.hidden = ui.ecranArrivee.hidden = true;
+  o.retourAccueil();
+}
+
+function franchirLigne() {
+  phase = 'arrivee';
+  finDans = 2.2;
+  ui.encre.classList.remove('actif');
+  ui.boutonObjet.hidden = true;
+  o.musique.arreter();
+  o.sons.arrivee();
+  const place = classement().indexOf(moi); // ne peut plus changer
+  remplirTirelire(PIECES_GAGNEES[place]);
+  informer(`Arrivée : ${NOM_PLACE[place]} !`, false, 9);
+  for (let i = 0; i < 4; i++) eclat([0xff4f8b, 0xffe14f, 0x3ee8ff, 0x35c46a], hasard(-3, 3), hasard(2, 4), hasard(-9, -4), 16, 8);
+}
+
+// ---------------------------------------------------------------------------
+// Interface
+// ---------------------------------------------------------------------------
+let dernierChiffre = null;
+let dernierePlace = -1;
+let dernierObjet;
+let finInfo = 0; // secondes restantes pour le message affiché
+
+function afficherDecompte() {
+  const chiffre = Math.ceil(-temps);
+  if (chiffre === dernierChiffre) return;
+  dernierChiffre = chiffre;
+  ui.decompte.hidden = false;
+  ui.decompte.textContent = chiffre > 0 ? chiffre : 'Partez !';
+  o.sons.decompte(chiffre <= 0);
+  if (chiffre <= 0) o.musique.demarrer();
+}
+
+function informer(texte, danger = false, duree = 1.8) {
+  finInfo = duree;
+  if (ui.infoCourse.textContent === texte) return;
+  ui.infoCourse.textContent = texte;
+  ui.infoCourse.classList.toggle('danger', danger);
+}
+
+let points = [];
+function creerPoints() {
+  points = [{ teinte: '#ffe14f' }, ...RIVAUX].map(({ teinte }, i) => {
+    const point = document.createElement('span');
+    point.style.background = teinte;
+    if (i === 0) point.className = 'moi';
+    ui.rail.append(point);
+    return point;
+  });
+}
+
+function afficherHud(dt) {
+  const place = classement().indexOf(moi);
+  if (place !== dernierePlace) {
+    dernierePlace = place;
+    ui.placeCourse.textContent = NOM_PLACE[place];
+    ui.placeCourse.dataset.place = place + 1;
+    ui.placeCourse.classList.remove('change');
+    void ui.placeCourse.offsetWidth; // relance l'animation
+    ui.placeCourse.classList.add('change');
+  }
+  coureurs.forEach((c, i) => {
+    points[i].style.left = `${(borner(c.d / LONGUEUR_COURSE, 0, 1) * 100).toFixed(1)}%`;
+  });
+  if (moi.objet !== dernierObjet) {
+    dernierObjet = moi.objet;
+    ui.iconeObjet.textContent = moi.objet ? OBJETS[moi.objet].icone : '';
+    ui.boutonObjet.classList.toggle('plein', moi.objet !== null);
+    ui.boutonObjet.setAttribute('aria-label', moi.objet ? `Utiliser : ${OBJETS[moi.objet].nom}` : 'Aucun objet');
+  }
+  if (finInfo > 0) {
+    finInfo -= dt;
+    if (finInfo <= 0) informer('');
+  }
+  if (moi.encre === 0) ui.encre.classList.remove('actif'); // s'efface en fondu
+}
+
+// Grosses taches tirées au hasard, avec éclaboussures et coulures
+function tacherEcran() {
+  const l = ui.encre.width = window.innerWidth;
+  const h = ui.encre.height = window.innerHeight;
+  const c = ui.encre.getContext('2d');
+  c.fillStyle = '#1d1730';
+  const rond = (x, y, r) => {
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.fill();
+  };
+  const base = Math.sqrt(l * h) * 0.1;
+  for (let i = 0; i < 9; i++) {
+    // Une tache par case d'une grille 3 × 3 : bien réparties, il reste toujours de quoi voir
+    const x = ((i % 3) + hasard(0.2, 0.8)) * (l / 3);
+    const y = (Math.floor(i / 3) + hasard(0.2, 0.8)) * (h / 3);
+    const r = base * hasard(0.5, 0.9);
+    rond(x, y, r);
+    for (let k = 0; k < 11; k++) {
+      const a = (k / 11) * Math.PI * 2 + hasard(-0.2, 0.2);
+      rond(x + Math.cos(a) * r, y + Math.sin(a) * r, r * hasard(0.12, 0.34));
+      if (k % 2) rond(x + Math.cos(a) * r * 1.5, y + Math.sin(a) * r * 1.5, r * hasard(0.04, 0.12));
+    }
+    const coulure = r * hasard(0.1, 0.16);
+    const bas = y + r * hasard(1.4, 2.1);
+    c.fillRect(x - coulure, y, coulure * 2, bas - y);
+    rond(x, bas, coulure * 1.3);
+  }
+  ui.encre.classList.add('actif');
+}
+
+function afficherResultats() {
+  phase = 'resultats';
+  const ordre = classement();
+  const place = ordre.indexOf(moi);
+  informer('');
+  ui.titreArrivee.textContent = place === 0 ? 'Victoire !' : `${NOM_PLACE[place]} place`;
+  ui.podium.replaceChildren(...[1, 0, 2].map((rang) => { // le premier au milieu
+    const marche = document.createElement('div');
+    marche.className = `marche p${rang + 1}`;
+    const pastille = document.createElement('span');
+    pastille.className = 'pastille';
+    pastille.style.background = ordre[rang].teinte;
+    const nom = document.createElement('span');
+    nom.textContent = ordre[rang].nom;
+    nom.classList.toggle('moi', rang === place);
+    const socle = document.createElement('div');
+    socle.className = 'socle';
+    socle.textContent = NOM_PLACE[rang];
+    marche.append(pastille, nom, socle);
+    return marche;
+  }));
+  ui.quatrieme.textContent = `4e : ${ordre[3].nom}`;
+  ui.quatrieme.classList.toggle('moi', place === 3);
+  ui.piecesCourse.textContent = PIECES_GAGNEES[place];
+  ui.hudCourse.hidden = true;
+  ui.ecranArrivee.hidden = false;
+}
+
+// ---------------------------------------------------------------------------
+// Liens avec jeu.js
+// ---------------------------------------------------------------------------
+export const peutBouger = () => phase === 'course';
+export const peutSauter = () => phase === 'course' && moi.trebuche === 0;
+
+// Touches propres à ce mode. Renvoie true si la touche a été utilisée.
+// On regarde la lettre (e.key) et non l'emplacement : sur un clavier AZERTY, la touche
+// marquée Q est à l'emplacement « KeyA », qui sert sinon à aller à gauche.
+export function touche(e) {
+  if (e.key.toLowerCase() === 'q' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (!e.repeat) utiliserMonObjet();
+    return true;
+  }
+  if (e.key === 'Enter' && phase === 'resultats') {
+    if (!e.repeat) o.demarrer();
+    return true;
+  }
+  return false;
+}
+
+// Appelé une fois par jeu.js, quand tout est prêt
+export function installer(outils) {
+  o = outils;
+  creerPoints();
+  const surClic = (bouton, action) => bouton.addEventListener('click', () => {
+    bouton.blur(); // pour qu'Espace ne « reclique » pas dessus
+    action();
+  });
+  surClic(ui.boutonCourse, o.demarrer);
+  surClic(ui.revanche, o.demarrer);
+  surClic(ui.accueilCourse, quitter);
+  // « pointerdown » et non « click » : immédiat, et marche avec un autre doigt déjà posé
+  ui.boutonObjet.addEventListener('pointerdown', utiliserMonObjet);
+  ui.boutonObjet.addEventListener('mousedown', (e) => e.preventDefault()); // ne prend pas le focus
+}
+
+// Accès pour le débogage dans la console : __jeu.course
+export const debogage = {
+  get phase() { return phase; },
+  get temps() { return temps; },
+  get coureurs() { return coureurs; },
+  get elements() { return elements; },
+  get bombes() { return bombes; },
+  classement, tirerObjet, utiliserObjet, obstacleDevant, mettreAJour, LONGUEUR_COURSE,
+};

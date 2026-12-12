@@ -25,6 +25,37 @@
   <canvas id="lignesVitesse"></canvas>
   <div id="flash"></div>
 
+  <!-- Taches d'encre du mode Course : sous l'interface, dessinées par course.js -->
+  <canvas id="encre"></canvas>
+
+  <!-- Mode Course : position, progression, objet (remplis par course.js) -->
+  <div id="hudCourse" hidden>
+    <div class="ligne-course">
+      <div id="placeCourse" aria-label="Position">4e</div>
+      <div class="bulle" id="progression" aria-hidden="true"><span id="rail"></span><span>🏁</span></div>
+    </div>
+    <p id="infoCourse" role="status"></p>
+  </div>
+  <button id="boutonObjet" type="button" tabindex="-1" aria-label="Aucun objet" hidden>
+    <span id="iconeObjet"></span><kbd class="clavier">Q</kbd>
+  </button>
+  <div id="decompte" hidden></div>
+
+  <!-- Arrivée du mode Course -->
+  <div id="ecranArrivee" class="ecran" hidden>
+    <div class="panneau">
+      <h1 id="titreArrivee">Arrivée</h1>
+      <div id="podium"></div>
+      <p id="quatrieme"></p>
+      <p id="gainCourse"><span class="icone-piece"></span><span>+<b id="piecesCourse">0</b> pour la tirelire</span></p>
+      <div class="boutons">
+        <button id="revanche" class="bouton" type="button">Revanche !</button>
+        <button id="accueilCourse" class="bouton" type="button">Accueil</button>
+      </div>
+      <small class="clavier">ou appuie sur Entrée</small>
+    </div>
+  </div>
+
   <!-- Score en haut de l'écran pendant la course -->
   <div id="hud" hidden>
     <div class="bulle">Score <b id="score">0</b></div>
@@ -62,6 +93,7 @@
     </div>
     <div class="bulle" id="tirelire" aria-label="Tirelire"><span class="icone-piece"></span><b class="solde">0</b></div>
     <div class="boutons">
+      <button class="bouton" id="boutonCourse" type="button">🏁 Course</button>
       <button class="bouton bouton-boutique" type="button">🎨 Boutique</button>
       <button class="bouton bouton-classement" type="button">🏆 Classement</button>
     </div>
