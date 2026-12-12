@@ -15,6 +15,7 @@ Jeu de course sans fin en 3D, style anime, dans le navigateur.
 - `favicon.svg`, `apple-touch-icon.png` (le même en 180 × 180) : icônes du site.
 - `son.js` : effets sonores et musique, synthétisés avec la Web Audio API (aucun fichier audio).
 - `classement.js` : classement en ligne (config Firebase, envoi du score, panneau top 10).
+- `boutique.js` : tirelire, boutique de personnages (liste `LOOKS` : noms, prix, couleurs), aperçu 3D.
 - `firestore.rules` : règles de sécurité de la base. Ce fichier n'est pas déployé tout seul :
   après une modification, le recoller dans la console Firebase (Firestore → Règles → Publier).
 
@@ -32,7 +33,7 @@ python3 -m http.server 8000
 - Piste à 3 couloirs faite de segments recyclés qui défilent vers la caméra (+z).
   Le héros reste en z = 0 et court vers -z, la caméra est derrière lui.
 - Héros original en cubes et sphères (cheveux orange en pointes, écharpe rouge), en
-  maillot de bain : lycra de surf turquoise, short de bain orange à pois, tongs,
+  maillot de bain : lycra de surf, short de bain à pois, tongs (couleurs selon le look),
   lunettes de natation sur le front ;
   animation de course (foulées plus rapides avec la vitesse), pose de saut, pose d'attente.
 - Contrôles : ← / → (ou A / D) pour changer de couloir (interpolation exponentielle),
@@ -79,6 +80,11 @@ python3 -m http.server 8000
   `animeRun.pseudo` ; les identifiants de mes scores dans `animeRun.mesScores` (ligne
   surlignée). Les limites (pseudo, score) sont à garder identiques dans `classement.js` et
   `firestore.rules`. Les pseudos viennent d'inconnus : toujours `textContent`, jamais `innerHTML`.
+- Boutique : les pièces de chaque partie vont dans la tirelire au Game Over
+  (`remplirTirelire`). Un look ne change que les couleurs du héros (`colorerHeros`), jamais les
+  règles du jeu. Clés `localStorage` : `animeRun.tirelire`, `animeRun.looksAchetes`,
+  `animeRun.lookEquipe`. L'aperçu est un second rendu WebGL, créé à la première ouverture et
+  animé seulement quand la boutique est ouverte.
 - La vitesse monte de `VITESSE_DEPART` à `VITESSE_MAX` (`ACCELERATION` par seconde).
 - Performance mesurée (Chrome, Apple M5, sans limite d'images) : ~500 images/s.
 - Rendu toon : `MeshToonMaterial` avec un dégradé à 3 paliers (`gradientMap`) et

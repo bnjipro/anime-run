@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { preparer as preparerSon, activer as activerSon, basculerMuet, estMuet, sons, musique } from './son.js';
 import { preparerEnvoi, classementOuvert } from './classement.js';
+import { couleursEquipees, remplirTirelire, boutiqueOuverte, installerBoutique } from './boutique.js';
 
 // ---------------------------------------------------------------------------
 // Réglages
@@ -129,7 +130,8 @@ const degradeToon = (() => {
 })();
 
 const cacheMateriaux = new Map();
-function toon(couleur) {
+function toon(couleur) { // une couleur, ou directement un matériau (parties du héros)
+  if (couleur.isMaterial) return couleur;
   if (!cacheMateriaux.has(couleur)) {
     cacheMateriaux.set(couleur, new THREE.MeshToonMaterial({ color: couleur, gradientMap: degradeToon }));
   }
@@ -397,24 +399,27 @@ function avancerPiste(dz) {
 // ---------------------------------------------------------------------------
 // Héros : personnage original fait de cubes et de sphères
 // ---------------------------------------------------------------------------
-function creerHeros() {
+// Chaque héros (celui du jeu, celui de la boutique) a ses propres matériaux pour les parties
+// qui changent avec le look ; les couleurs sont dans boutique.js (LOOKS).
+function creerHeros(couleurs) {
   const heros = new THREE.Group();
   const corps = new THREE.Group(); // tout ce qui s'incline / rebondit
   heros.add(corps);
 
   const peau = 0xffd7b5;
-  const lycra = 0x22c9c0;      // haut de maillot (lycra de surf)
-  const short = 0xff8a1f;      // short de bain
-  const pois = 0xfff3c4;
-  const tong = 0x2f6bff;
-  const cheveux = 0xff7a1a;
-  const echarpe = 0xff2d55;
+  const materiaux = {};
+  for (const [partie, couleur] of Object.entries(couleurs)) {
+    materiaux[partie] = new THREE.MeshToonMaterial({ color: couleur, gradientMap: degradeToon });
+  }
+  // haut = lycra de surf, bande = sa rayure, short = short de bain, pois = ses pois,
+  // elastique et verres = lunettes de natation
+  const { cheveux, haut, bande: rayure, short, pois, echarpe, tongs, elastique: sangle, verres } = materiaux;
 
-  // Buste : lycra de surf turquoise avec une bande blanche
-  const buste = bloc(0.8, 0.85, 0.5, lycra);
+  // Buste : lycra de surf avec une bande
+  const buste = bloc(0.8, 0.85, 0.5, haut);
   buste.position.y = 1.3;
   corps.add(buste);
-  const bande = bloc(0.82, 0.14, 0.52, 0xffffff, false);
+  const bande = bloc(0.82, 0.14, 0.52, rayure, false);
   bande.position.y = 1.2;
   corps.add(bande);
 
@@ -449,12 +454,12 @@ function creerHeros() {
   cheveuxBase.position.set(0, 0.16, 0.05);
   tete.add(cheveuxBase);
   // Lunettes de natation relevées sur le front (élastique tout autour de la tête)
-  const elastique = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.045, 8, 32), toon(0x2f6bff));
+  const elastique = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.045, 8, 32), toon(sangle));
   elastique.rotation.x = Math.PI / 2 - 0.35;
   elastique.position.y = 0.12;
   tete.add(elastique);
   for (const cote of [-1, 1]) {
-    const verre = boule(0.12, 0x7fe9ff);
+    const verre = boule(0.12, verres);
     verre.scale.set(1, 0.75, 0.5);
     verre.position.set(cote * 0.17, 0.3, -0.42);
     tete.add(verre);
@@ -494,7 +499,7 @@ function creerHeros() {
   const jambeD = membre(0.28, 0.85, peau, 0.2, 0.88);
   // Manches courtes du lycra
   for (const bras of [brasG, brasD]) {
-    const manche = bloc(0.3, 0.26, 0.3, lycra);
+    const manche = bloc(0.3, 0.26, 0.3, haut);
     manche.position.y = -0.12;
     bras.add(manche);
   }
@@ -506,20 +511,31 @@ function creerHeros() {
     const pied = bloc(0.28, 0.14, 0.42, peau);
     pied.position.set(0, -0.84, -0.06);
     jambe.add(pied);
-    const semelle = bloc(0.34, 0.07, 0.5, tong);
+    const semelle = bloc(0.34, 0.07, 0.5, tongs);
     semelle.position.set(0, -0.93, -0.06);
     jambe.add(semelle);
-    const laniere = bloc(0.3, 0.05, 0.06, tong, false);
+    const laniere = bloc(0.3, 0.05, 0.06, tongs, false);
     laniere.position.set(0, -0.76, -0.14);
     jambe.add(laniere);
   }
 
-  heros.userData = { corps, brasG, brasD, jambeG, jambeD, pan };
+  heros.userData = { corps, brasG, brasD, jambeG, jambeD, pan, materiaux };
   return heros;
 }
 
-const heros = creerHeros();
+function colorerHeros(heros, couleurs) {
+  for (const [partie, couleur] of Object.entries(couleurs)) {
+    heros.userData.materiaux[partie].color.setHex(couleur);
+  }
+}
+
+const heros = creerHeros(couleursEquipees());
 scene.add(heros);
+installerBoutique({
+  creer: () => creerHeros(couleursEquipees()),
+  colorer: colorerHeros,
+  equiper: (couleurs) => colorerHeros(heros, couleurs),
+});
 
 // Ombre ronde sous le héros (reste au sol pendant le saut)
 const ombreSol = new THREE.Mesh(
@@ -1048,6 +1064,7 @@ function perdre() {
   ui.meilleurFin.textContent = Math.max(score, ancien);
   ui.record.hidden = !record;
   preparerEnvoi({ score, pieces: partie.pieces });
+  remplirTirelire(partie.pieces);
   ui.fin.hidden = false;
   afficherHud();
 }
@@ -1082,8 +1099,8 @@ function sauter() {
 
 window.addEventListener('keydown', (e) => {
   activerSon(); // le navigateur n'autorise le son qu'après un geste du joueur
-  // Saisie du pseudo, classement ouvert ou bouton choisi au clavier : ce n'est pas pour le jeu
-  if (classementOuvert() || e.target.closest?.('input')) return;
+  // Saisie du pseudo, classement ou boutique ouverts, ou bouton choisi au clavier : ce n'est pas pour le jeu
+  if (classementOuvert() || boutiqueOuverte() || e.target.closest?.('input')) return;
   if (e.target.closest?.('button') && ['Enter', 'NumpadEnter', 'Space'].includes(e.code)) return;
   switch (e.code) {
     case 'KeyM':
@@ -1130,7 +1147,7 @@ window.addEventListener('pointerup', () => activerSon()); // au doigt, c'est le 
 // le geste pour un défilement, un zoom ou une sélection de texte.
 const gestes = new Map(); // un geste par doigt posé
 const ecouteTactile = { passive: false };
-// Boutons, champ du pseudo et panneau du classement : on laisse faire le navigateur
+// Boutons, champ du pseudo, panneaux du classement et de la boutique : on laisse faire le navigateur
 const surInterface = (e) => e.target instanceof Element && e.target.closest('button, input, dialog') !== null;
 
 window.addEventListener('touchstart', (e) => {

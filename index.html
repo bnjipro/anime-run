@@ -54,7 +54,11 @@
       <span>Touche ou glisse ↑ sauter</span>
       <span>Glisse ↓ dash</span>
     </div>
-    <button class="bouton bouton-classement" type="button">🏆 Classement</button>
+    <div class="bulle" id="tirelire" aria-label="Tirelire"><span class="icone-piece"></span><b class="solde">0</b></div>
+    <div class="boutons">
+      <button class="bouton bouton-boutique" type="button">🎨 Boutique</button>
+      <button class="bouton bouton-classement" type="button">🏆 Classement</button>
+    </div>
   </div>
 
   <!-- Écran de fin -->
@@ -72,6 +76,7 @@
       <p id="messageEnvoi" class="message" role="status"></p>
       <div class="boutons">
         <button id="rejouer" type="button">Rejouer</button>
+        <button class="bouton bouton-boutique" type="button">🎨 Boutique</button>
         <button class="bouton bouton-classement" type="button">🏆 Classement</button>
       </div>
       <small class="clavier">ou appuie sur Entrée</small>
@@ -84,6 +89,25 @@
     <p id="messageClassement" class="message" role="status"></p>
     <ol id="listeClassement"></ol>
     <button id="fermerClassement" class="bouton" type="button">Fermer</button>
+  </dialog>
+
+  <!-- Boutique de personnages (remplie par boutique.js) -->
+  <dialog id="ecranBoutique" class="panneau" aria-labelledby="titreBoutique">
+    <div class="entete">
+      <h2 id="titreBoutique">🎨 Boutique</h2>
+      <div class="bulle" aria-label="Tirelire"><span class="icone-piece"></span><b class="solde">0</b></div>
+    </div>
+    <div class="rayon">
+      <canvas id="apercuLook"></canvas>
+      <div class="choix">
+        <p id="nomLook" role="status"></p>
+        <div id="listeLooks"></div>
+        <div class="boutons">
+          <button id="actionLook" class="bouton" type="button"></button>
+          <button id="fermerBoutique" class="bouton" type="button">Fermer</button>
+        </div>
+      </div>
+    </div>
   </dialog>
 
   <div id="erreur" hidden>
