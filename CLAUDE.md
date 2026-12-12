@@ -1,6 +1,7 @@
 # Anime Run
 
-Jeu de course en 3D, style anime, dans le navigateur : un mode infini et un mode Course contre 3 rivaux.
+Jeu de course en 3D, style anime, dans le navigateur : un mode infini, un mode Course contre 3 rivaux
+et une course en ligne de 2 à 4 joueurs.
 
 ## Stack
 - HTML + CSS + JavaScript (modules ES), **aucune installation, pas de npm**.
@@ -22,6 +23,7 @@ Jeu de course en 3D, style anime, dans le navigateur : un mode infini et un mode
 - `classement.js` : classement en ligne (config Firebase, envoi du score, panneau top 10).
 - `boutique.js` : tirelire, boutique de personnages (liste `LOOKS` : noms, prix, couleurs, accessoires), aperçu 3D.
 - `course.js` : mode Course (choix piste/difficulté, rivaux, objets, parcours, podium 3D) ; réglages en haut du fichier.
+- `multi.js` : course en ligne (connexion, salons, horloge commune, envois, écran « En ligne ») ; réglages en haut.
 - `firestore.rules` : règles de sécurité de la base. Ce fichier n'est pas déployé tout seul :
   après une modification, le recoller dans la console Firebase (Firestore → Règles → Publier).
 
@@ -130,6 +132,26 @@ python3 -m http.server 8000
   - La touche Q est lue par sa lettre (`e.key`), pas son emplacement : sur AZERTY, le Q est à
     l'emplacement `KeyA` (qui sert à aller à gauche dans le mode infini).
   - `__jeu.course` (console) : coureurs, éléments, et `mettreAJour(dt)` pour accélérer une course.
+- Course en ligne (`multi.js` + `course.js`, bouton « 🌐 En ligne ») : même `partie.etat === 'rivaux'`.
+  - `multi.js` fait le réseau et appelle `course.lancerEnLigne(liens)` ; dans `course.js`, la variable
+    `reseau` vaut `null` hors ligne et toutes les branches en ligne en dépendent.
+  - Firestore : `salons/{CODE}` (écrit par le créateur), `joueurs/{0..3}` (une fiche par place) et
+    `evenements` (objets lancés). SDK complet (écoute en direct) et connexion anonyme, une par onglet.
+    À activer dans la console : Authentication → Sign-in method → Anonyme.
+  - Chacun calcule son coureur et décide s'il est touché ; les autres sont `distant` : position
+    prolongée avec la dernière vitesse reçue, puis rapprochée en douceur (`avancerDistant`).
+  - Rivaux ordi : calculés par le joueur présent de plus petit numéro (`choisirPilote`), envoyés dans
+    sa fiche. S'il part, le suivant reprend.
+  - Même piste : `creerParcours(alea)` avec la graine du salon. Dans cette fonction et la grille de
+    départ, ne jamais utiliser `Math.random`. `temps` vient de l'heure du serveur.
+  - Impossible de mettre en pause : le panneau s'ouvre, la course continue.
+  - Les clés et limites de `resumer()` et `prevenir()` (`course.js`) sont vérifiées par `firestore.rules`,
+    qui est proche de la limite de 1 000 expressions : tester avant d'ajouter un champ.
+  - Quota gratuit (20 000 écritures et 50 000 lectures par jour, partagé avec le classement) : environ
+    11 courses par jour à 4 joueurs, 26 à 2. `ENVOIS_PAR_SECONDE` à 2 double à peu près ces nombres.
+  - Test sans toucher à la vraie base : émulateur Firebase (Firestore 8080, Auth 9099), puis
+    `http://localhost:8000/?emulateur`. À partir de 3 onglets, utiliser des profils Chrome différents
+    (l'émulateur est limité à 6 connexions par navigateur).
 - La vitesse monte de `VITESSE_DEPART` à `VITESSE_MAX` (`ACCELERATION` par seconde).
 - Performance mesurée (Chrome, processeur ralenti 6 fois) : 60 images/s, 80 à 200 objets dessinés.
 - Rendu toon : `MeshToonMaterial` avec un dégradé à 3 paliers (`gradientMap`) et

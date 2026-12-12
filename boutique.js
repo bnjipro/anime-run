@@ -124,6 +124,9 @@ export function lookEquipe() {
   return look && estAchete(look) ? look : LOOKS[0];
 }
 
+// Look d'un autre joueur (course en ligne) ; inconnu : celui par défaut
+export const lookParId = (id) => LOOKS.find((l) => l.id === id) ?? LOOKS[0];
+
 // Appelé par jeu.js à chaque Game Over
 export function remplirTirelire(pieces) {
   ecrire(CLE_TIRELIRE, tirelire() + pieces);
@@ -153,17 +156,23 @@ function afficherTirelire() {
 
 const enCss = (couleur) => `#${couleur.toString(16).padStart(6, '0')}`;
 
-// Une vignette par look : trois bandes de couleur (cheveux, écharpe, tenue) et son prix
-const vignettes = [...LOOKS].sort((a, b) => a.prix - b.prix).map((look) => {
-  const bouton = document.createElement('button');
-  bouton.type = 'button';
-  bouton.className = 'vignette';
+// Rond aux couleurs d'un look : cheveux, écharpe, tenue
+export function creerPastille(look) {
   const { cheveux, echarpe, haut, short } = look.couleurs;
   const pastille = document.createElement('span');
   pastille.className = 'pastille';
   pastille.style.background = `linear-gradient(${enCss(cheveux)} 35%, ${enCss(echarpe)} 35% 50%, `
     + `${enCss(haut)} 50% 78%, ${enCss(short)} 78%)`;
   pastille.textContent = look.icone ?? '';
+  return pastille;
+}
+
+// Une vignette par look, avec son prix
+const vignettes = [...LOOKS].sort((a, b) => a.prix - b.prix).map((look) => {
+  const bouton = document.createElement('button');
+  bouton.type = 'button';
+  bouton.className = 'vignette';
+  const pastille = creerPastille(look);
   const etat = document.createElement('span');
   bouton.append(pastille, etat);
   bouton.addEventListener('click', () => {

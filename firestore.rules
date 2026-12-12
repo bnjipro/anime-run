@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Règles du classement d'Anime Run, à coller dans la console Firebase
+// Règles d'Anime Run (classement et course en ligne), à coller dans la console Firebase
 // (Firestore Database → Règles → Publier).
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -24,6 +24,128 @@ service cloud.firestore {
 
       // Jamais modifier ni supprimer
       allow update, delete: if false;
+    }
+
+    // Course en ligne (multi.js). Il faut être connecté : activer « Anonyme » dans
+    // Authentication → Sign-in method. Le joueur ne voit rien, mais chacun a un identifiant sûr.
+    function connecte() {
+      return request.auth != null;
+    }
+
+    match /salons/{code} {
+      // Plus d'une heure sans activité : n'importe quel joueur peut faire le ménage
+      function perime(salon) {
+        return salon.actif < request.time - duration.value(1, 'h');
+      }
+      function leSalon() {
+        return get(/databases/$(database)/documents/salons/$(code)).data;
+      }
+      function existe() {
+        return exists(/databases/$(database)/documents/salons/$(code));
+      }
+
+      function salonCorrect(s) {
+        return s.keys().hasOnly(['createur', 'actif', 'etat', 'manche', 'graine', 'piste', 'places'])
+          && s.keys().hasAll(['createur', 'actif', 'etat', 'manche', 'graine', 'piste', 'places'])
+          && s.createur == request.auth.uid
+          && s.actif == request.time
+          && s.etat in ['attente', 'course']
+          && s.manche is int && s.manche >= 0 && s.manche <= 1000
+          && s.graine is int && s.graine >= 0 && s.graine <= 2147483648
+          && s.piste in ['cerisiers', 'ville', 'plage']
+          && s.places is list && s.places.size() <= 4 && [0, 1, 2, 3].hasAll(s.places);
+      }
+
+      // Il faut connaître le code pour lire un salon ; seuls les salons périmés peuvent être listés
+      allow get: if connecte();
+      allow list: if connecte() && perime(resource.data) && request.query.limit <= 10;
+      allow create: if connecte() && code.matches('^[A-HJ-NP-Z]{4}$')
+        && salonCorrect(request.resource.data)
+        && request.resource.data.etat == 'attente' && request.resource.data.manche == 0;
+      // Seul le créateur change la piste et lance la course
+      allow update: if connecte() && resource.data.createur == request.auth.uid
+        && salonCorrect(request.resource.data)
+        && request.resource.data.manche - resource.data.manche in [0, 1];
+      allow delete: if connecte() && (resource.data.createur == request.auth.uid || perime(resource.data));
+
+      // Quatre places numérotées : jamais plus de quatre joueurs
+      match /joueurs/{place} {
+        // Un coureur : mêmes clés que resumer() dans course.js. Écrit au plus court : Firestore limite
+        // la longueur d'une vérification, et il peut y avoir 4 coureurs. Comparer un texte à un nombre
+        // est une erreur, donc un refus : pas besoin de tester le type.
+        function coureurCorrect(c, numeros) {
+          return c.size() == 12 && c.i in numeros
+            && c.t >= -10 && c.t <= 3600
+            && c.d >= -10 && c.d <= 2100
+            && c.v >= 0 && c.v <= 60
+            && c.c in [-1, 0, 1]
+            && c.s is int && c.s >= 0
+            && c.b is int && c.b >= -1
+            && c.tr >= 0 && c.tr <= 2
+            && c.tu >= 0 && c.tu <= 3
+            && c.en >= 0 && c.en <= 5
+            && c.to >= 0 && c.to <= 2
+            && (c.a == null || (c.a >= 40 && c.a <= 3600)); // 2000 m en moins de 40 s : impossible
+        }
+        function robotsCorrects(r) {
+          return r is list && r.size() <= 3
+            && (r.size() < 1 || coureurCorrect(r[0], [4, 5, 6]))
+            && (r.size() < 2 || coureurCorrect(r[1], [4, 5, 6]))
+            && (r.size() < 3 || coureurCorrect(r[2], [4, 5, 6]));
+        }
+        function ficheCorrecte(j) {
+          return j.keys().hasOnly(['uid', 'pseudo', 'look', 'vu', 'manche', 'pret', 'etat', 'robots'])
+            && j.keys().hasAll(['uid', 'pseudo', 'look', 'vu', 'manche', 'pret', 'etat', 'robots'])
+            && j.uid == request.auth.uid
+            && j.pseudo is string && j.pseudo.size() >= 3 && j.pseudo.size() <= 12
+            && j.look is string && j.look.size() <= 20
+            && j.vu == request.time
+            && j.manche is int && j.manche >= 0 && j.manche <= 1000
+            && j.pret is bool
+            && (j.etat == null || coureurCorrect(j.etat, [int(place)]))
+            && robotsCorrects(j.robots);
+        }
+        // Trois minutes sans signe de vie : la place est de nouveau libre
+        function abandonnee() {
+          return resource.data.vu < request.time - duration.value(3, 'm');
+        }
+
+        allow read: if connecte();
+        // Prendre une place libre, avant le départ
+        allow create: if connecte() && place in ['0', '1', '2', '3']
+          && ficheCorrecte(request.resource.data) && leSalon().etat == 'attente';
+        // Ma fiche, 20 fois par seconde au plus. Pas de get() ici : chacun compte comme une lecture.
+        allow update: if connecte() && ficheCorrecte(request.resource.data)
+          && (resource.data.uid == request.auth.uid
+            ? request.time > resource.data.vu + duration.value(50, 'ms')
+            : abandonnee() && leSalon().etat == 'attente');
+        allow delete: if connecte() && (resource.data.uid == request.auth.uid || abandonnee()
+          || !existe() || leSalon().createur == request.auth.uid);
+      }
+
+      // Objets lancés : on ne peut parler qu'au nom de sa place (ou d'un rival ordi)
+      match /evenements/{id} {
+        function evenementCorrect(e) {
+          return e.keys().hasOnly(['par', 'de', 'type', 'cibles', 'couloir', 'd', 'v', 't', 'manche', 'date'])
+            && e.keys().hasAll(['par', 'de', 'type', 'cibles', 'couloir', 'd', 'v', 't', 'manche', 'date'])
+            && e.par in [0, 1, 2, 3]
+            && (e.de == e.par || e.de in [4, 5, 6])
+            && e.type in ['petales', 'encre', 'tornade', 'touche']
+            && e.cibles is list && e.cibles.size() <= 3 && [0, 1, 2, 3, 4, 5, 6].hasAll(e.cibles)
+            && e.couloir in [-1, 0, 1]
+            && e.d is number && e.d >= -10 && e.d <= 2100
+            && e.v is number && e.v >= 0 && e.v <= 60
+            && e.t is number && e.t >= -10 && e.t <= 3600
+            && e.manche is int && e.manche >= 0 && e.manche <= 1000
+            && e.date == request.time;
+        }
+
+        allow read: if connecte();
+        allow create: if connecte() && evenementCorrect(request.resource.data)
+          && get(/databases/$(database)/documents/salons/$(code)/joueurs/$(string(request.resource.data.par))).data.uid == request.auth.uid;
+        allow update: if false;
+        allow delete: if connecte() && (!existe() || leSalon().createur == request.auth.uid || perime(leSalon()));
+      }
     }
   }
 }

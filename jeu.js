@@ -10,6 +10,7 @@ import { reglages, surReglage, seuilGlisse, QUALITES } from './reglages.js';
 import { lancerTutoriel, tutorielActif, tutorielAFaire, oublierTutoriel, fermerTutoriel, signaler } from './tutoriel.js';
 import { installerMissions, progresser, atteindre, faireLePoint, debogageMissions } from './missions.js';
 import * as course from './course.js';
+import { installerMulti, debogageMulti } from './multi.js';
 import { lire, ecrire } from './stockage.js';
 
 // ---------------------------------------------------------------------------
@@ -1008,14 +1009,23 @@ function demarrerRivaux() {
     });
     return;
   }
-  changerPiste(course.pisteChoisie());
+  preparerCourse(course.pisteChoisie(), course.lancer);
+}
+
+// Course en ligne : départ donné par multi.js, sans tutoriel (les autres joueurs n'attendent pas)
+function demarrerEnLigne(liens) {
+  preparerCourse(liens.piste, () => course.lancerEnLigne(liens));
+}
+
+function preparerCourse(piste, lancer) {
+  changerPiste(piste);
   reinitialiser();
   viderPiste(); // course.js pose ses propres obstacles
   changerEtat('rivaux');
   ui.depart.hidden = true;
   ui.fin.hidden = true;
   ui.hud.hidden = true;
-  course.lancer();
+  lancer();
   vue.menu = Math.min(vue.menu, 0.5);
   horloge.getDelta();
 }
@@ -1024,6 +1034,7 @@ function demarrerRivaux() {
 // Pause : bouton, Échap ou P, et automatique quand la page passe en arrière-plan
 // ---------------------------------------------------------------------------
 const ecranPause = document.getElementById('ecranPause');
+const titrePause = document.getElementById('titrePause');
 const chiffreReprise = document.getElementById('reprise');
 const PAS_REPRISE = 450; // ms par chiffre du petit décompte avant de repartir
 let enPause = false;
@@ -1031,6 +1042,11 @@ let minuterieReprise = null;
 
 function mettreEnPause() {
   if (!partieLancee() || (partie.etat === 'rivaux' && !course.enPiste())) return;
+  titrePause.textContent = course.enLigne() ? 'La course continue !' : 'Pause';
+  if (course.enLigne()) { // impossible d'arrêter les autres : juste le panneau, pour pouvoir partir
+    if (!document.hidden && !ecranPause.open) ecranPause.showModal();
+    return;
+  }
   clearTimeout(minuterieReprise);
   chiffreReprise.hidden = true;
   enPause = true;
@@ -1148,6 +1164,7 @@ function sauter() {
   if (joueur.auSol) {
     joueur.vy = FORCE_SAUT;
     joueur.auSol = false;
+    course.signalerSaut();
     sons.saut();
     progresser('saut');
     signaler('saut');
@@ -1615,13 +1632,14 @@ rendu.setAnimationLoop(boucle);
 
 course.installer({
   scene, camera, joueur, partie, heros, sons, musique,
-  toon, avecContour, bloc, boule, fabriquer, creerHeros,
+  toon, avecContour, bloc, boule, fabriquer, creerHeros, habiller,
   deplacerCoureur, animerCoureur, mettreAJourJoueur, ombreSol, ajusterOmbre,
   emettre, geoPoussiere, geoEtincelle, briserObstacle, progresser, faireLePoint,
-  demarrer: demarrerRivaux, retourAccueil, enPause: () => enPause,
+  demarrer: demarrerRivaux, retourAccueil, enPause: () => enPause, fermerPause: () => ecranPause.close(),
   LARGEUR_COULOIR, FORCE_SAUT, HEROS_DEMI_LARGEUR, HEROS_DEMI_PROFONDEUR, largeurPiste,
 });
 
+installerMulti({ demarrer: demarrerEnLigne });
 installerMissions(sons);
 
 changerEtat('accueil');
@@ -1631,4 +1649,4 @@ window.__jeuDemarre = true;
 document.getElementById('erreur').hidden = true;
 // Accès pratique pour le débogage / les tests dans la console
 window.__jeu = {
-  avancer, figer: (oui) => { fige = oui; }, auto, mettreEnPause, get enPause() { return enPause; }, rendu, reglages, soleil, joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel, course: course.debogage, missions: debogageMissions };
+  avancer, figer: (oui) => { fige = oui; }, auto, mettreEnPause, get enPause() { return enPause; }, rendu, reglages, soleil, joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel, course: course.debogage, multi: debogageMulti, missions: debogageMissions };

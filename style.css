@@ -396,7 +396,8 @@ body[data-etat="rivaux"] #boutonPause {
   background: #ffe14f;
 }
 
-#pseudo {
+#pseudo,
+.champ {
   width: 190px;
   padding: 8px 16px;
   border: 3px solid #1b1b2f;
@@ -895,6 +896,15 @@ body[data-etat="accueil"] #boutonSon {
   animation-delay: 1.8s;
 }
 
+.mode.en-ligne {
+  background: radial-gradient(rgba(255, 255, 255, 0.4) 22%, transparent 24%) 0 0 / 12px 12px, #3ed3f5;
+  animation-delay: 0.38s;
+}
+
+.mode.en-ligne::after {
+  animation-delay: 2.1s;
+}
+
 @keyframes reflet {
   0% {
     left: -40%;
@@ -1196,7 +1206,8 @@ button:focus-visible {
   font-size: 30px;
 }
 
-#choixPiste b {
+#choixPiste b,
+#pisteSalon b {
   font-size: 18px;
   line-height: 1.1;
 }
@@ -1794,6 +1805,182 @@ button:focus-visible {
 
   #ecranPreparation .legende {
     font-size: 15px;
+  }
+}
+
+/* --- Course en ligne : salon --- */
+#ecranEnLigne:focus {
+  outline: none;
+}
+
+.partie-ligne {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.partie-ligne .legende {
+  align-self: center;
+}
+
+.champ.code {
+  width: 130px;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.champ.code::placeholder {
+  opacity: 0.35;
+}
+
+#codeAffiche {
+  padding: 2px 22px 2px 32px;
+  border: 4px solid #1b1b2f;
+  border-radius: 14px;
+  background: #ffe14f;
+  font-size: 48px;
+  letter-spacing: 10px;
+  line-height: 1.15;
+  user-select: text;
+}
+
+#joueursSalon {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  list-style: none;
+}
+
+#joueursSalon li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  border: 3px solid #1b1b2f;
+  border-radius: 14px;
+  text-align: left;
+}
+
+#joueursSalon .pastille {
+  display: grid;
+  grid-row: span 2;
+  place-items: center;
+  font-size: 20px;
+}
+
+#joueursSalon b {
+  overflow: hidden;
+  font-size: 19px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#joueursSalon small {
+  font-size: 14px;
+  line-height: 1.1;
+}
+
+#joueursSalon .moi {
+  background: #ffe14f;
+}
+
+#joueursSalon .libre {
+  border-style: dashed;
+  opacity: 0.55;
+}
+
+#joueursSalon .absent {
+  opacity: 0.5;
+}
+
+#pisteSalon .carte {
+  gap: 2px;
+  padding: 5px;
+}
+
+#pisteSalon .vue {
+  height: 34px;
+  font-size: 20px;
+}
+
+#pisteSalon .carte:disabled:not([aria-pressed="true"]) {
+  opacity: 0.45;
+}
+
+#pisteSalon .carte:disabled {
+  cursor: default;
+}
+
+@media (max-width: 500px) {
+  #joueursSalon li {
+    column-gap: 6px;
+    padding: 5px 6px;
+  }
+
+  #joueursSalon .pastille {
+    width: 28px;
+    height: 28px;
+    font-size: 14px;
+  }
+
+  #joueursSalon b {
+    font-size: 16px;
+  }
+
+  #joueursSalon small {
+    font-size: 12px;
+  }
+}
+
+/* Téléphone à l'horizontale : tout tient sans défiler, les joueurs sur une seule ligne */
+@media (max-height: 560px) {
+  #ecranEnLigne {
+    width: min(620px, 94vw);
+    gap: 4px;
+    padding: 8px 16px;
+  }
+
+  #ecranEnLigne h2 {
+    font-size: 22px;
+  }
+
+  .partie-ligne {
+    gap: 5px;
+  }
+
+  #codeAffiche {
+    font-size: 28px;
+  }
+
+  #salleAttente > p,
+  #joueursSalon .pastille,
+  #pisteSalon small {
+    display: none;
+  }
+
+  #joueursSalon {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  #joueursSalon li {
+    display: block;
+    padding: 2px 8px;
+  }
+
+  #joueursSalon li * {
+    display: block;
+  }
+
+  #joueursSalon b {
+    font-size: 16px;
+  }
+
+  #joueursSalon small {
+    font-size: 12px;
   }
 }
 

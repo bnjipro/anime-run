@@ -9,7 +9,7 @@ import { lire, ecrire } from './stockage.js';
 // Réglages
 // ---------------------------------------------------------------------------
 // Ces valeurs sont publiques par nature : ce sont les règles qui protègent les données.
-const firebaseConfig = {
+export const firebaseConfig = { // sert aussi à multi.js
   apiKey: 'AIzaSyA-JWPz5eFZZoC2-vRiModAwkLVgED93XI',
   authDomain: 'anime-run-d81fa.firebaseapp.com',
   projectId: 'anime-run-d81fa',
@@ -18,14 +18,14 @@ const firebaseConfig = {
   appId: '1:54335510947:web:a64543261d4e91abf56216',
 };
 
-const SDK = 'https://www.gstatic.com/firebasejs/12.7.0';
+export const SDK = 'https://www.gstatic.com/firebasejs/12.7.0';
 const COLLECTION = 'scores';
 const TAILLE_CLASSEMENT = 10;
 const DELAI_MAX = 8000;             // ms avant d'abandonner une opération
-const PSEUDO_MIN = 3;               // mêmes limites que dans firestore.rules
-const PSEUDO_MAX = 12;
+export const PSEUDO_MIN = 3;               // mêmes limites que dans firestore.rules
+export const PSEUDO_MAX = 12;
 const SCORE_MAX = 100000;
-const CLE_PSEUDO = 'animeRun.pseudo';
+export const CLE_PSEUDO = 'animeRun.pseudo';
 const CLE_MES_SCORES = 'animeRun.mesScores'; // identifiants des scores envoyés d'ici
 const NB_MES_SCORES = 50;
 
@@ -57,7 +57,7 @@ function connecter() {
   return connexion;
 }
 
-function avecDelai(promesse) {
+export function avecDelai(promesse) {
   let minuterie;
   const delai = new Promise((_, rejeter) => {
     minuterie = setTimeout(() => rejeter(new Error('Délai dépassé')), DELAI_MAX);

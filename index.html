@@ -34,6 +34,7 @@
   <link rel="modulepreload" fetchpriority="low" href="tutoriel.js">
   <link rel="modulepreload" fetchpriority="low" href="missions.js">
   <link rel="modulepreload" fetchpriority="low" href="course.js">
+  <link rel="modulepreload" fetchpriority="low" href="multi.js">
   <link rel="modulepreload" fetchpriority="low" href="stockage.js">
 </head>
 <body>
@@ -125,6 +126,34 @@
     </div>
   </dialog>
 
+  <!-- Course en ligne : entrée, puis salle d'attente (remplies par multi.js) -->
+  <dialog id="ecranEnLigne" class="panneau" tabindex="-1" aria-labelledby="titreEnLigne">
+    <h2 id="titreEnLigne">🌐 En ligne</h2>
+    <div id="entreeSalon" class="partie-ligne">
+      <input id="pseudoEnLigne" class="champ" type="text" maxlength="12" placeholder="Ton pseudo" aria-label="Ton pseudo"
+        autocomplete="nickname" autocapitalize="off" spellcheck="false">
+      <button id="creerSalon" class="bouton principal" type="button">Créer un salon</button>
+      <p class="legende">ou rejoins tes amis :</p>
+      <form id="formulaireCode" class="boutons" novalidate>
+        <input id="codeSalon" class="champ code" type="text" maxlength="4" placeholder="CODE" aria-label="Code du salon (4 lettres)"
+          autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+        <button id="rejoindreSalon" class="bouton" type="submit">Rejoindre</button>
+      </form>
+      <button id="fermerEnLigne" class="bouton" type="button">Retour</button>
+    </div>
+    <div id="salleAttente" class="partie-ligne" hidden>
+      <p>Code du salon</p>
+      <output id="codeAffiche"></output>
+      <ul id="joueursSalon"></ul>
+      <div id="pisteSalon" class="cartes" role="group" aria-label="Piste"></div>
+      <div class="boutons">
+        <button id="lancerSalon" class="bouton principal" type="button">Lancer la course !</button>
+        <button id="quitterSalon" class="bouton" type="button">Quitter</button>
+      </div>
+    </div>
+    <p id="messageEnLigne" class="message" role="status"></p>
+  </dialog>
+
   <!-- Score en haut de l'écran pendant la course -->
   <div id="hud" hidden>
     <div class="bulle">Score <b id="score">0</b></div>
@@ -173,6 +202,10 @@
       <button class="mode course" id="boutonCourse" type="button">
         <span class="icone">🏁</span>
         <span class="textes"><b>Course</b><small>2000 m contre 3 rivaux</small></span>
+      </button>
+      <button class="mode en-ligne" id="boutonEnLigne" type="button">
+        <span class="icone">🌐</span>
+        <span class="textes"><b>En ligne</b><small>De 2 à 4 amis, avec un code</small></span>
       </button>
       <div class="menu-bas">
         <button class="petit bouton-boutique" type="button"><span class="icone">🎨</span>Boutique</button>

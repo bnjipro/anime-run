@@ -4,6 +4,9 @@
 // chaque image tant que partie.etat vaut 'rivaux'. Le mode infini n'utilise rien d'ici.
 // Tout se repère par « d », la distance depuis le départ ; le joueur est affiché en z = 0,
 // donc un élément placé en d apparaît en z = joueur.d - d.
+//
+// Course en ligne : multi.js fournit « reseau » (null contre l'ordinateur). Chaque joueur calcule
+// son propre coureur ; les autres sont « distants » et suivent les messages reçus.
 import * as THREE from 'three';
 import { remplirTirelire } from './boutique.js';
 import { PISTES } from './decor.js';
@@ -60,6 +63,14 @@ const DUREE_BOMBE = 2.5;
 const PORTEE_TORNADE = 50;          // mètres, devant ou derrière
 const REAPPARITION_BOITE = 1;       // secondes : le suivant peut aussi se servir
 
+// Course en ligne
+const NIVEAU_EN_LIGNE = 'normal';   // rivaux ordi et pièces gagnées
+const GRILLE_EN_LIGNE = [[-1, 0], [0, 0], [1, 0], [0, -3]]; // couloir et avance, mélangés à chaque course
+const PREMIER_ROBOT = 4;            // les joueurs portent les numéros 0 à 3, les rivaux ordi 4 à 6
+const TEINTES_JOUEURS = ['#ff4f8b', '#3ee8ff', '#ff8a1f', '#b7f34d'];
+const DOUCEUR_RESEAU = 6;           // rapidité avec laquelle un joueur distant rejoint sa vraie position
+const PROLONGATION_MAX = 2;         // secondes pendant lesquelles on prolonge sa course sans nouvelles
+
 const OBJETS = {
   petales: { icone: '🌸', nom: 'Bombe de pétales' },
   encre: { icone: '🦑', nom: "Nuage d'encre" },
@@ -105,8 +116,8 @@ const COULOIRS = [-1, 0, 1];
 const VISIBLE_DEVANT = 118;         // au-delà, tout est caché par la brume
 const VISIBLE_DERRIERE = 8;
 
-const hasard = (a, b) => a + Math.random() * (b - a);
-const auHasard = (liste) => liste[Math.floor(Math.random() * liste.length)];
+const hasard = (a, b, alea = Math.random) => a + alea() * (b - a);
+const auHasard = (liste, alea = Math.random) => liste[Math.floor(alea() * liste.length)];
 const auDoigt = matchMedia('(hover: none) and (pointer: coarse)'); // même règle que .tactile dans style.css
 const borner = THREE.MathUtils.clamp;
 
@@ -117,6 +128,7 @@ let o = null;                       // outils prêtés par jeu.js
 let difficulte = Object.hasOwn(NIVEAUX, lire(CLE_DIFFICULTE)) ? lire(CLE_DIFFICULTE) : 'normal';
 let niveau = NIVEAUX[difficulte];
 let nomPiste = Object.hasOwn(PARCOURS, lire(CLE_PISTE)) ? lire(CLE_PISTE) : 'cerisiers';
+let pistePreferee = nomPiste;       // une course en ligne peut en imposer une autre
 let monde = null;                   // objets 3D, créés à la première course
 let phase = 'arret';                // 'arret' | 'decompte' | 'course' | 'arrivee' | 'resultats'
 let temps = 0;                      // secondes depuis le départ (négatif pendant le décompte)
@@ -125,6 +137,8 @@ let coureurs = [];
 let moi = null;
 let elements = [];                  // obstacles et boîtes de toute la course, triés par distance
 let bombes = [];
+let ordreFinal = [];                // classement affiché sur le podium
+let reseau = null;                  // course en ligne : liens fournis par multi.js
 
 const ui = Object.fromEntries([
   'hudCourse', 'placeCourse', 'rail', 'infoCourse', 'boutonObjet', 'iconeObjet', 'decompte', 'encre',
@@ -141,6 +155,8 @@ function creerCoureur(nom, teinte, modele, p, d, rival) {
     arrivee: null,                  // temps à l'arrivée
     // Pilotage des rivaux
     reflexion: 0, rangeeVue: -1, distrait: false, attenteObjet: 0,
+    // Course en ligne : numéro commun à tous, vrai joueur ou non, dernier message reçu
+    id: 0, humain: false, distant: false, parti: false, recu: null, sauts: 0, brise: -1,
   };
 }
 
@@ -257,6 +273,44 @@ function creerEffets() {
   return groupe;
 }
 
+// Un adversaire : son modèle, son nom au-dessus de la tête, son ombre et ses effets
+function creerCorps(look, texture) {
+  const modele = o.creerHeros(look);
+  modele.traverse((m) => { m.castShadow = false; }); // une ombre ronde suffit, et c'est plus léger
+  const etiquette = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: texture, fog: false, depthWrite: false }),
+  );
+  modele.add(etiquette);
+  const ombre = new THREE.Mesh(o.ombreSol.geometry, o.ombreSol.material.clone());
+  ombre.rotation.x = -Math.PI / 2;
+  o.scene.add(modele, ombre);
+  return { modele, etiquette, ombre, effets: creerEffets(), largeurNom: 1 };
+}
+
+// Les modèles des vrais joueurs resservent d'une course à l'autre : on change leur tenue et leur nom
+const LARGEUR_PSEUDO = 2;           // par rapport à un prénom de rival : 12 lettres doivent tenir
+function habillerInvite(i, { nom, look, teinte }) {
+  const texture = textureTexte(nom, teinte, null, 256 * LARGEUR_PSEUDO);
+  const invite = monde.invites[i];
+  if (!invite) {
+    monde.invites[i] = creerCorps(look, texture);
+    monde.invites[i].largeurNom = LARGEUR_PSEUDO;
+    return monde.invites[i];
+  }
+  if (invite.modele.userData.look !== look) {
+    o.habiller(invite.modele, look);
+    invite.modele.traverse((m) => { m.castShadow = false; });
+  }
+  invite.etiquette.material.map.dispose();
+  invite.etiquette.material.map = texture;
+  return invite;
+}
+
+function cacherCorps({ modele, ombre, effets }) {
+  modele.visible = ombre.visible = false;
+  for (const effet of Object.values(effets.userData)) effet.visible = false;
+}
+
 // Créé à la première course seulement : le mode infini n'est pas alourdi
 function creerMonde() {
   const texturePoint = textureTexte('?', '#ffffff', '#ff8a1f', 128, 128);
@@ -274,18 +328,8 @@ function creerMonde() {
   monde.piste.add(creerLigne(0), creerLigne(LONGUEUR_COURSE), creerArche(LONGUEUR_COURSE));
   o.scene.add(monde.piste);
 
-  monde.rivaux = RIVAUX.map((r) => {
-    const modele = o.creerHeros(r);
-    modele.traverse((m) => { m.castShadow = false; }); // une ombre ronde suffit, et c'est plus léger
-    const etiquette = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: textureTexte(r.nom, r.teinte), fog: false, depthWrite: false }),
-    );
-    modele.add(etiquette);
-    const ombre = new THREE.Mesh(o.ombreSol.geometry, o.ombreSol.material.clone());
-    ombre.rotation.x = -Math.PI / 2;
-    o.scene.add(modele, ombre);
-    return { modele, etiquette, ombre, effets: creerEffets() };
-  });
+  monde.rivaux = RIVAUX.map((r) => creerCorps(r, textureTexte(r.nom, r.teinte)));
+  monde.invites = [];             // vrais joueurs, créés à la première course en ligne
   monde.mesEffets = creerEffets();
   monde.podium = creerPodium();
   o.scene.add(monde.podium);
@@ -337,7 +381,7 @@ function installerPodium(ordre) {
     ombre.position.set(x, h + 0.02, Z_PODIUM);
     ombre.scale.setScalar(1);
     if (c.rival) {
-      c.trois.etiquette.scale.set(1.5, 0.56, 1);
+      c.trois.etiquette.scale.set(1.5 * c.trois.largeurNom, 0.56, 1);
       c.trois.etiquette.position.y = rang === 0 ? 3.95 : 3.2; // le premier saute
     }
   });
@@ -345,7 +389,7 @@ function installerPodium(ordre) {
 
 let minuteurConfettis = 0;
 function animerPodium(dt) {
-  const ordre = classement();
+  const ordre = ordreFinal;
   ordre.forEach((c, rang) => o.animerCoureur(c.modele, c.p, dt, 0, MARCHES[rang].pose));
   minuteurConfettis -= dt;
   if (minuteurConfettis <= 0 && ordre[3] !== moi) {
@@ -360,7 +404,7 @@ function rangerPodium() {
   monde.piste.visible = true;
   o.ombreSol.position.y = 0.02;
   o.ombreSol.position.z = 0;
-  for (const { modele } of monde.rivaux) modele.rotation.y = 0;
+  for (const { modele } of [...monde.rivaux, ...monde.invites]) modele.rotation.y = 0;
 }
 
 const zDe = (d) => moi.d - d;
@@ -391,7 +435,7 @@ function rangerElement(e) {
 }
 
 function afficherRival(c) {
-  const { modele, etiquette, ombre } = c.trois;
+  const { modele, etiquette, ombre, largeurNom } = c.trois;
   const z = zDe(c.d);
   // Entre le joueur et la caméra, un rival cacherait le héros et la piste
   const visible = z < 2.5 && z > -VISIBLE_DEVANT;
@@ -402,7 +446,7 @@ function afficherRival(c) {
   o.ajusterOmbre(ombre, c.p.y);
   // Le prénom reste lisible de loin
   const taille = borner((o.camera.position.z - z) / 13, 0.8, 3.6);
-  etiquette.scale.set(1.9 * taille, 0.71 * taille, 1);
+  etiquette.scale.set(1.9 * taille * largeurNom, 0.71 * taille, 1);
   etiquette.position.y = 3 + 0.36 * taille;
 }
 
@@ -438,7 +482,18 @@ function eclat(couleurs, x, y, z, nombre = 16, force = 5) {
 // ---------------------------------------------------------------------------
 // Parcours : une rangée laisse toujours un couloir libre, les boîtes sont sans obstacle autour
 // ---------------------------------------------------------------------------
-function creerParcours() {
+// Hasard reproductible (mulberry32) : la même graine donne la même piste chez tous les joueurs
+function aleaDepuis(graine) {
+  let etat = graine >>> 0;
+  return () => {
+    etat = (etat + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(etat ^ (etat >>> 15), etat | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function creerParcours(alea = Math.random) {
   elements = [];
   const [barriere, bloc] = PARCOURS[nomPiste].obstacles;
   let rangee = 0;
@@ -450,20 +505,20 @@ function creerParcours() {
     for (const c of COULOIRS) ajouter('boite', c, d);
   }
 
-  for (let d = 50; d < LONGUEUR_COURSE - 25; d += VITESSE_COURSE * hasard(...ECART_RANGEES)) {
+  for (let d = 50; d < LONGUEUR_COURSE - 25; d += VITESSE_COURSE * hasard(...ECART_RANGEES, alea)) {
     const boite = boites.find((b) => Math.abs(b - d) < 10);
     if (boite !== undefined) d = boite + 10;
     rangee++;
-    const libre = auHasard(COULOIRS);
+    const libre = auHasard(COULOIRS, alea);
     const autres = COULOIRS.filter((c) => c !== libre);
     let pose = false;
     for (const c of autres) {
-      const r = Math.random();
+      const r = alea();
       if (r > barriere + bloc) continue;
       ajouter(r < barriere ? 'barriere' : 'bloc', c, d);
       pose = true;
     }
-    if (!pose) ajouter('barriere', auHasard(autres), d);
+    if (!pose) ajouter('barriere', auHasard(autres, alea), d);
   }
   elements.sort((a, b) => a.d - b.d);
 }
@@ -483,6 +538,7 @@ function verifierContacts(c, avant) {
       if (!c.objet && temps >= e.absenteJusqua) prendreBoite(c, e);
     } else if (c.p.y < HAUTEUR[e.type]) {
       briser(e);
+      c.brise = elements.indexOf(e); // les autres joueurs le verront cassé aussi
       trebucher(c);
     }
   }
@@ -514,7 +570,8 @@ function trebucher(c) {
 // ---------------------------------------------------------------------------
 // Ordre de la course : d'abord ceux qui sont arrivés, puis les autres par distance
 function classement() {
-  return [...coureurs].sort((a, b) => (a.arrivee ?? Infinity) - (b.arrivee ?? Infinity) || b.d - a.d);
+  return [...coureurs].sort((a, b) => (a.arrivee ?? Infinity) - (b.arrivee ?? Infinity)
+    || (reseau && a.arrivee !== null ? a.id - b.id : b.d - a.d)); // même temps en ligne : même ordre chez tous
 }
 // (Infinity - Infinity vaut NaN, donc « faux » : on passe bien à la distance)
 
@@ -560,21 +617,18 @@ function utiliserObjet(c) {
   } else if (objet === 'petales') {
     if (!rivauxDevant(c).length) return false;
     lancerBombe(c);
+    prevenir(c, 'petales', { couloir: c.p.couloir, d: c.d, v: c.v });
   } else if (objet === 'encre') {
     const cibles = rivauxDevant(c);
     if (!cibles.length) return false;
-    for (const cible of cibles) {
-      cible.encre = DUREE_ENCRE;
-      if (cible === moi) {
-        tacherEcran();
-        informer(`🦑 ${c.nom} t'a couvert d'encre !`, true);
-      }
-    }
+    for (const cible of cibles) if (!cible.distant) encrer(cible, c);
+    prevenir(c, 'encre', { cibles: cibles.map((a) => a.id) });
     if (c === moi || cibles.includes(moi)) o.sons.encre();
   } else {
     const cible = plusProche(c);
     if (!cible) return false;
-    pousser(cible);
+    if (!cible.distant) pousser(cible);
+    prevenir(c, 'tornade', { cibles: [cible.id] });
     if (c === moi || cible === moi) o.sons.tornade();
     if (cible === moi) informer(`🌪️ Tornade de ${c.nom} !`, true);
     else if (c === moi) informer(`🌪️ ${cible.nom} s'envole !`);
@@ -585,6 +639,13 @@ function utiliserObjet(c) {
     ecrire(CLE_OBJET_VU, '1');
   }
   return true;
+}
+
+function encrer(cible, lanceur) {
+  cible.encre = DUREE_ENCRE;
+  if (cible !== moi) return;
+  tacherEcran();
+  informer(`🦑 ${lanceur.nom} t'a couvert d'encre !`, true);
 }
 
 function utiliserMonObjet() {
@@ -602,10 +663,11 @@ function pousser(c) {
   c.reflexion = 0.8; // un rival met un moment à reprendre ses esprits
 }
 
-function lancerBombe(c) {
+function lancerBombe(c, { couloir = c.p.couloir, d = c.d, v = c.v, retard = 0 } = {}) {
   const mesh = monde.reserve.bombe.pop() ?? fabriquerBombe();
   o.scene.add(mesh);
-  bombes.push({ lanceur: c, d: c.d + 1, x: c.p.couloir * o.LARGEUR_COULOIR, v: Math.max(c.v, VITESSE_COURSE) + VITESSE_BOMBE, vie: DUREE_BOMBE, mesh });
+  // retard : en ligne, temps déjà écoulé depuis le lancer chez l'autre joueur
+  bombes.push({ lanceur: c, d: d + 1, x: couloir * o.LARGEUR_COULOIR, v: Math.max(v, VITESSE_COURSE) + VITESSE_BOMBE, vie: DUREE_BOMBE, retard, mesh });
   if (c === moi) o.sons.petales();
 }
 
@@ -626,8 +688,9 @@ function avancerBombes(dt) {
   for (let i = bombes.length - 1; i >= 0; i--) {
     const b = bombes[i];
     const avant = b.d;
-    b.d += b.v * dt;
-    b.vie -= dt;
+    b.d += b.v * (dt + b.retard);
+    b.vie -= dt + b.retard;
+    b.retard = 0;
     const z = zDe(b.d);
     b.mesh.position.set(b.x, 1.2, z);
     b.mesh.rotation.z += dt * 12;
@@ -635,7 +698,9 @@ function avancerBombes(dt) {
     const touche = coureurs.find((c) => c !== b.lanceur && enCourse(c)
       && Math.abs(c.p.x - b.x) < 1.1 && c.d > avant - 0.8 && c.d < b.d + 0.8);
     if (touche) {
-      const tombe = trebucher(touche);
+      // Un joueur distant décide lui-même s'il est touché, et le dit au lanceur (« touche »)
+      const tombe = !touche.distant && trebucher(touche);
+      if (tombe && b.lanceur.distant) prevenir(touche, 'touche', { cibles: [b.lanceur.id] });
       if (z > -VISIBLE_DEVANT) eclat([0xffb3d1, 0xff8fbf, 0xffffff], touche.p.x, 1.4, zDe(touche.d), 24, 7);
       if (b.lanceur === moi) {
         o.sons.bouclierCasse();
@@ -681,6 +746,7 @@ function piloter(c, dt) {
   if (!c.distrait && c.p.auSol && c.trebuche === 0 && devant?.type === 'barriere' && devant.d - c.d < c.v * 0.33) {
     c.p.vy = o.FORCE_SAUT;
     c.p.auSol = false;
+    c.sauts++;
   }
 
   if (c.objet) {
@@ -719,6 +785,13 @@ function bonMoment(c) {
 // ---------------------------------------------------------------------------
 // Déroulement
 // ---------------------------------------------------------------------------
+// Les rivaux s'adaptent au joueur ; en ligne, à la moyenne des vrais joueurs
+function distanceRepere() {
+  if (!reseau) return moi.d;
+  const humains = coureurs.filter((c) => c.humain);
+  return humains.reduce((somme, c) => somme + c.d, 0) / humains.length;
+}
+
 function vitesseVisee(c) {
   if (c.arrivee !== null) {
     // Après la ligne, chacun s'arrête à un endroit différent : le premier va le plus loin
@@ -727,7 +800,7 @@ function vitesseVisee(c) {
   }
   let v = VITESSE_COURSE;
   if (c.rival) {
-    v *= (niveau.vitesse + c.talent) * (1 + niveau.elastique * borner((moi.d - c.d) / 60, -1, 1));
+    v *= (niveau.vitesse + c.talent) * (1 + niveau.elastique * borner((distanceRepere() - c.d) / 60, -1, 1));
     if (c.encre > 0) v *= VITESSE_ENCRE;
   }
   if (c.turbo > 0) v *= VITESSE_TURBO;
@@ -738,6 +811,10 @@ function vitesseVisee(c) {
 const baisser = (valeur, dt) => Math.max(0, valeur - dt);
 
 function avancerCoureur(c, dt) {
+  if (c.distant) {
+    avancerDistant(c, dt);
+    return;
+  }
   if (c.trebuche > 0) {
     c.trebuche = baisser(c.trebuche, dt);
     if (c.trebuche === 0) c.repit = REPIT;
@@ -763,6 +840,7 @@ function avancerCoureur(c, dt) {
     if (c.d >= LONGUEUR_COURSE) {
       // Instant exact du passage, pour départager deux arrivées dans la même image
       c.arrivee = temps - (c.d - LONGUEUR_COURSE) / c.v;
+      if (reseau) c.arrivee = arrondir(c.arrivee); // exactement le temps envoyé aux autres
       c.trebuche = c.turbo = c.encre = 0;
       c.objet = null;
     }
@@ -771,7 +849,11 @@ function avancerCoureur(c, dt) {
 
 // Appelé par jeu.js à chaque image. Renvoie la vitesse du joueur, qui fait défiler le décor.
 export function mettreAJour(dt) {
-  temps += dt;
+  if (reseau) {
+    temps = reseau.temps();         // horloge commune à tous les joueurs
+    reseau.chaqueImage();
+    choisirPilote();
+  } else temps += dt;
   if (phase === 'decompte') {
     afficherDecompte();
     if (temps >= 0) phase = 'course';
@@ -793,8 +875,9 @@ export function mettreAJour(dt) {
   if (phase === 'course' && moi.arrivee !== null) franchirLigne();
   else if (phase === 'arrivee') {
     finDans -= dt;
-    if (finDans <= 0) afficherResultats();
+    if (finDans <= 0 && (!reseau || coureurs.every((c) => !enCourse(c)))) afficherResultats();
   }
+  if (reseau && enPiste() && temps > limiteArrivee()) afficherResultats();
 
   // Le turbo reprend les effets du Dash : traînée, champ de vision, lignes de vitesse
   const { partie } = o;
@@ -815,6 +898,7 @@ export function lancer() {
   if (!monde) creerMonde();
   nettoyer();
   creerParcours();
+  colorierPoints(RIVAUX.map((r) => r.teinte));
   moi = creerCoureur('Moi', '#ffe14f', o.heros, o.joueur, 0, false);
   moi.trois = { effets: monde.mesEffets };
   coureurs = [moi, ...RIVAUX.map((r, i) => {
@@ -825,12 +909,18 @@ export function lancer() {
     c.talent = r.talent;
     return c;
   })];
-  phase = 'decompte';
   temps = -3;
+  commencerDecompte();
+}
+
+function commencerDecompte() {
+  phase = 'decompte';
+  coureurs.forEach((c, i) => { c.point = points[i]; });
   dernierChiffre = null;
   dernierePlace = -1;
   ui.hudCourse.hidden = ui.boutonObjet.hidden = false;
   ui.ecranArrivee.hidden = true;
+  ui.autreCourse.hidden = reseau !== null; // en ligne, la piste se choisit dans le salon
   afficherElements();
   if (!lire(CLE_OBJET_VU)) informer('Attrape les boîtes ? pour avoir des objets', false, 6);
 }
@@ -846,16 +936,41 @@ function nettoyer() {
 }
 
 export function quitter() {
+  if (reseau && phase === 'arrivee') payer(classement().indexOf(moi)); // parti avant le podium
+  const liens = reseau;
+  ranger();
+  liens?.quitter();
+}
+
+// Course en ligne : retour au salon, pour une revanche
+function retournerAuSalon() {
+  const liens = reseau;
+  ranger();
+  liens.revenir();
+}
+
+function ranger() {
   nettoyer();
   phase = 'arret';
-  for (const { modele, ombre, effets } of monde.rivaux) {
-    modele.visible = ombre.visible = false;
-    for (const effet of Object.values(effets.userData)) effet.visible = false;
+  if (reseau) {
+    reseau = null;
+    niveau = NIVEAUX[difficulte];
+    nomPiste = pistePreferee;
   }
+  for (const corps of [...monde.rivaux, ...monde.invites]) cacherCorps(corps);
   for (const effet of Object.values(monde.mesEffets.userData)) effet.visible = false;
   monde.piste.position.z = -500; // lignes et arche hors de vue, pour le mode infini
   ui.hudCourse.hidden = ui.boutonObjet.hidden = ui.decompte.hidden = ui.ecranArrivee.hidden = true;
   o.retourAccueil();
+}
+
+function payer(place) {
+  remplirTirelire(niveau.pieces[place]);
+  o.progresser('course');
+  o.progresser(`piste-${nomPiste}`);
+  if (place < 3) o.progresser('podium');
+  if (place === 0) o.progresser('victoire');
+  o.faireLePoint();
 }
 
 function franchirLigne() {
@@ -865,15 +980,195 @@ function franchirLigne() {
   ui.boutonObjet.hidden = true;
   o.musique.arreter();
   o.sons.arrivee();
-  const place = classement().indexOf(moi); // ne peut plus changer
-  remplirTirelire(niveau.pieces[place]);
-  o.progresser('course');
-  o.progresser(`piste-${nomPiste}`);
-  if (place < 3) o.progresser('podium');
-  if (place === 0) o.progresser('victoire');
-  o.faireLePoint();
-  informer(`Arrivée : ${NOM_PLACE[place]} !`, false, 9);
+  if (reseau) informer('Arrivée ! On attend les autres…', false, 60); // un temps meilleur peut encore arriver
+  else {
+    const place = classement().indexOf(moi); // ne peut plus changer
+    payer(place);
+    informer(`Arrivée : ${NOM_PLACE[place]} !`, false, 9);
+  }
   for (let i = 0; i < 4; i++) eclat([0xff4f8b, 0xffe14f, 0x3ee8ff, 0x35c46a], hasard(-3, 3), hasard(2, 4), hasard(-9, -4), 16, 8);
+}
+
+// ---------------------------------------------------------------------------
+// Course en ligne : coureurs distants et messages (voir multi.js)
+// ---------------------------------------------------------------------------
+const arrondir = (n) => Math.round(n * 1000) / 1000;
+const parId = (id) => coureurs.find((c) => c.id === id);
+let absents = [];                   // partis en cours de route ; ils peuvent revenir
+
+// liens : { graine, piste, joueurs: [{ place, nom, look, moi }], temps(), chaqueImage(), emettre(),
+// terminer(), quitter(), revenir(), attenteArrivee }
+export function lancerEnLigne(liens) {
+  if (!monde) creerMonde();
+  nettoyer();
+  reseau = liens;
+  absents = [];
+  niveau = NIVEAUX[NIVEAU_EN_LIGNE];
+  nomPiste = liens.piste;
+  const alea = aleaDepuis(liens.graine);
+  creerParcours(alea);
+
+  // Le même tirage chez tous : on mélange la grille, puis on place chacun selon son numéro
+  const grille = GRILLE_EN_LIGNE.map((depart) => ({ depart, n: alea() })).sort((a, b) => a.n - b.n);
+  const inscrits = liens.joueurs.map((j) => ({ ...j, id: j.place, teinte: TEINTES_JOUEURS[j.place], humain: true }));
+  RIVAUX.slice(0, GRILLE_EN_LIGNE.length - inscrits.length).forEach((r, i) => {
+    inscrits.push({ id: PREMIER_ROBOT + i, nom: r.nom, teinte: r.teinte, talent: r.talent, corps: monde.rivaux[i] });
+  });
+
+  for (const corps of [...monde.rivaux, ...monde.invites]) cacherCorps(corps);
+  let nbInvites = 0;
+  coureurs = inscrits.map((j, i) => {
+    const [couloir, d] = grille[i].depart;
+    const place = { couloir, x: couloir * o.LARGEUR_COULOIR };
+    let c;
+    if (j.moi) {
+      c = creerCoureur(j.nom, '#ffe14f', o.heros, Object.assign(o.joueur, place), d, false);
+      c.trois = { effets: monde.mesEffets };
+      moi = c;
+    } else {
+      const corps = j.corps ?? habillerInvite(nbInvites++, j);
+      const p = { ...place, y: 0, vy: 0, auSol: true, ecart: 0, tempsCourse: i * 2 };
+      c = creerCoureur(j.nom, j.teinte, corps.modele, p, d, true);
+      c.trois = corps;
+      c.talent = j.talent ?? 0;
+      c.distant = true;
+    }
+    return Object.assign(c, { id: j.id, humain: j.humain ?? false });
+  });
+  coureurs.sort((a, b) => (b === moi) - (a === moi)); // moi d'abord, comme contre l'ordinateur
+  colorierPoints(coureurs.slice(1).map((c) => c.teinte));
+  choisirPilote();
+  temps = reseau.temps();
+  commencerDecompte();
+}
+
+// Un seul joueur calcule les rivaux ordi : le plus petit numéro encore là. S'il part, le suivant
+// reprend d'où ils sont.
+let jePilote = false;
+function choisirPilote() {
+  jePilote = pilote() === moi.id;
+  for (const c of coureurs) if (!c.humain) c.distant = !jePilote;
+}
+const pilote = () => Math.min(...coureurs.filter((c) => c.humain && !c.parti).map((c) => c.id));
+
+function avancerDistant(c, dt) {
+  const { recu } = c;
+  for (const cle of ['trebuche', 'turbo', 'encre', 'tornade']) c[cle] = baisser(c[cle], dt);
+  if (!enCourse(c)) { // après la ligne, plus besoin de messages : il s'arrête tout seul
+    c.v = Math.min(c.v, vitesseVisee(c));
+    c.d += c.v * dt;
+  } else if (recu) {
+    // Où il doit être maintenant, vu sa vitesse dans le dernier message ; on s'en approche en douceur
+    const age = borner(temps - recu.t, 0, PROLONGATION_MAX);
+    const cible = Math.min(recu.d + recu.v * age, LONGUEUR_COURSE - 0.5);
+    c.v = age < PROLONGATION_MAX ? recu.v : 0;
+    c.d += c.v * dt;
+    c.d += (cible - c.d) * (1 - Math.exp(-DOUCEUR_RESEAU * dt));
+  }
+  c.p.trebuche = c.trebuche / DUREE_TREBUCHE;
+  o.deplacerCoureur(c.p, dt);
+  o.animerCoureur(c.modele, c.p, dt, c.v, c.v < 0.8 ? 'attente' : 'course', c.turbo > 0 ? 1 : 0);
+}
+
+// Ce que les autres doivent savoir d'un coureur. Les clés sont courtes : 4 envois par seconde.
+// (mêmes clés et mêmes limites dans firestore.rules)
+function resumer(c) {
+  return {
+    i: c.id, t: arrondir(temps), d: arrondir(c.d), v: arrondir(c.v), c: c.p.couloir, s: c.sauts, b: c.brise,
+    tr: arrondir(c.trebuche), tu: arrondir(c.turbo), en: arrondir(c.encre), to: arrondir(c.tornade), a: c.arrivee,
+  };
+}
+
+export function monEtat() {
+  return {
+    moi: resumer(moi),
+    robots: jePilote ? coureurs.filter((c) => !c.humain).map(resumer) : [],
+    fini: [moi, ...(jePilote ? coureurs.filter((c) => !c.humain) : [])].every((c) => !enCourse(c)),
+  };
+}
+
+// Message d'un joueur : son état et, s'il pilote les rivaux ordi, le leur
+export function recevoirEtat(place, message, robots) {
+  if (!reseau || phase === 'resultats') return;
+  const revenant = absents.find((c) => c.id === place);
+  if (revenant) {
+    absents = absents.filter((c) => c !== revenant);
+    coureurs.push(revenant);
+    revenant.point.hidden = false;
+    informer(`${revenant.nom} est de retour !`);
+    choisirPilote();
+  }
+  parId(place).parti = false;
+  appliquer(parId(place), message);
+  if (place === pilote()) for (const r of robots) if (r.i >= PREMIER_ROBOT) appliquer(parId(r.i), r);
+}
+
+function appliquer(c, m) {
+  if (!c?.distant || (c.recu && m.t <= c.recu.t)) return;
+  const premier = c.recu === null;
+  c.recu = m;
+  c.p.couloir = m.c;
+  Object.assign(c, { trebuche: m.tr, turbo: m.tu, encre: m.en, tornade: m.to });
+  if (m.s > c.sauts) {              // il a sauté depuis le dernier message : on rejoue le saut
+    c.sauts = m.s;
+    if (c.p.auSol && !premier) {
+      c.p.vy = o.FORCE_SAUT;
+      c.p.auSol = false;
+    }
+  }
+  if (m.b !== c.brise) {
+    c.brise = m.b;
+    const e = elements[m.b];
+    if (e && e.type !== 'boite' && !e.brise) briser(e);
+  }
+  if (m.a !== null && enCourse(c)) {
+    c.arrivee = m.a;
+    c.v = VITESSE_COURSE;
+    c.d = Math.max(c.d, LONGUEUR_COURSE);
+  }
+}
+
+// Il a quitté la course ou perdu internet : on continue sans lui (s'il est déjà arrivé, sa place reste)
+export function retirerJoueur(place, muet) {
+  const c = parId(place);
+  if (!reseau || phase === 'resultats' || !c || c === moi) return;
+  c.parti = true;                   // il ne peut plus piloter les rivaux ordi
+  if (!enCourse(c)) return;
+  coureurs = coureurs.filter((a) => a !== c);
+  absents.push(c);
+  cacherCorps(c.trois);
+  c.point.hidden = true;
+  choisirPilote();
+  if (!muet) informer(`${c.nom} a quitté la course`);
+}
+
+// Prévenir les autres joueurs qu'un de mes coureurs a fait quelque chose
+function prevenir(c, type, details) {
+  reseau?.emettre({ type, de: c.id, t: arrondir(temps), cibles: [], couloir: 0, d: 0, v: 0, ...details });
+}
+
+export function recevoirEvenement({ type, de, cibles, couloir, d, v, t }) {
+  const c = parId(de);
+  if (!reseau || !c?.distant || (phase !== 'course' && phase !== 'arrivee')) return;
+  const touches = coureurs.filter((a) => cibles.includes(a.id) && !a.distant && enCourse(a));
+  if (type === 'petales') lancerBombe(c, { couloir, d, v, retard: borner(temps - t, 0, 1.5) });
+  else if (type === 'encre') {
+    for (const a of touches) encrer(a, c);
+    if (touches.includes(moi)) o.sons.encre();
+  } else if (type === 'tornade') {
+    for (const a of touches) pousser(a);
+    if (!touches.includes(moi)) return;
+    o.sons.tornade();
+    informer(`🌪️ Tornade de ${c.nom} !`, true);
+  } else if (type === 'touche' && cibles.includes(moi.id)) informer(`🌸 ${c.nom} trébuche !`);
+}
+
+export const signalerCoupure = () => informer('📡 Connexion perdue…', true, 1);
+
+// Passé ce moment, on n'attend plus les retardataires : podium pour tout le monde
+function limiteArrivee() {
+  const premier = Math.min(...coureurs.map((c) => c.arrivee ?? Infinity));
+  return premier + reseau.attenteArrivee;
 }
 
 // ---------------------------------------------------------------------------
@@ -912,6 +1207,11 @@ function creerPoints() {
   });
 }
 
+function colorierPoints(teintes) {
+  teintes.forEach((teinte, i) => { points[i + 1].style.background = teinte; });
+  for (const point of points) point.hidden = false;
+}
+
 function afficherHud(dt) {
   const place = classement().indexOf(moi);
   if (place !== dernierePlace) {
@@ -922,8 +1222,8 @@ function afficherHud(dt) {
     void ui.placeCourse.offsetWidth; // relance l'animation
     ui.placeCourse.classList.add('change');
   }
-  coureurs.forEach((c, i) => {
-    points[i].style.left = `${(borner(c.d / LONGUEUR_COURSE, 0, 1) * 100).toFixed(1)}%`;
+  coureurs.forEach((c) => {
+    c.point.style.left = `${(borner(c.d / LONGUEUR_COURSE, 0, 1) * 100).toFixed(1)}%`;
   });
   if (moi.objet !== dernierObjet) {
     dernierObjet = moi.objet;
@@ -972,7 +1272,16 @@ function tacherEcran() {
 function afficherResultats() {
   phase = 'resultats';
   const ordre = classement();
+  ordreFinal = ordre;
   const place = ordre.indexOf(moi);
+  if (reseau) {
+    payer(place);
+    reseau.terminer();
+    o.fermerPause();
+    ui.boutonObjet.hidden = true;
+    ui.encre.classList.remove('actif');
+    o.musique.arreter();
+  }
   informer('');
   ui.titreArrivee.textContent = place === 0 ? 'Victoire !' : `${NOM_PLACE[place]} place`;
   installerPodium(ordre);
@@ -982,7 +1291,7 @@ function afficherResultats() {
     const pastille = document.createElement('span');
     pastille.className = 'pastille';
     pastille.style.background = c.teinte;
-    ligne.append(`${NOM_PLACE[rang]}`, pastille, c.nom);
+    ligne.append(`${NOM_PLACE[rang]}`, pastille, c.nom); // du texte, jamais du HTML : un inconnu a pu choisir ce pseudo
     return ligne;
   }));
   ui.piecesCourse.textContent = niveau.pieces[place];
@@ -993,7 +1302,7 @@ function afficherResultats() {
 // ---------------------------------------------------------------------------
 // Écran de préparation : choix de la piste et de la difficulté
 // ---------------------------------------------------------------------------
-function cocher(cartes, choix) {
+export function cocher(cartes, choix) {
   for (const bouton of cartes.children) {
     bouton.setAttribute('aria-pressed', String(bouton.dataset.choix === choix));
   }
@@ -1007,7 +1316,7 @@ function choisirDifficulte(nom) {
 }
 
 function choisirPiste(nom) {
-  nomPiste = nom;
+  nomPiste = pistePreferee = nom;
   ecrire(CLE_PISTE, nom);
   cocher(ui.choixPiste, nom);
 }
@@ -1029,14 +1338,8 @@ function creerCarte(choix, titre, details) {
   return bouton;
 }
 
-function installerPreparation() {
-  for (const [cle, { nom, detail, pieces }] of Object.entries(NIVEAUX)) {
-    const bouton = creerCarte(cle, nom, [detail, `1er : +${pieces[0]} pièces`]);
-    bouton.addEventListener('click', () => choisirDifficulte(cle));
-    ui.choixDifficulte.append(bouton);
-  }
-  choisirDifficulte(difficulte);
-
+// Une carte par piste ; aussi utilisé par la salle d'attente de multi.js
+export function remplirCartesPistes(conteneur, surChoix) {
   const enCss = (couleur) => `#${couleur.toString(16).padStart(6, '0')}`;
   for (const [cle, { detail }] of Object.entries(PARCOURS)) {
     const { nom, icone, ciel, sol } = PISTES[cle];
@@ -1046,9 +1349,20 @@ function installerPreparation() {
     vue.textContent = icone;
     vue.style.background = `linear-gradient(${ciel.map(enCss).join(', ')} 68%, ${enCss(sol)} 68%)`;
     bouton.prepend(vue);
-    bouton.addEventListener('click', () => choisirPiste(cle));
-    ui.choixPiste.append(bouton);
+    bouton.addEventListener('click', () => surChoix(cle));
+    conteneur.append(bouton);
   }
+}
+
+function installerPreparation() {
+  for (const [cle, { nom, detail, pieces }] of Object.entries(NIVEAUX)) {
+    const bouton = creerCarte(cle, nom, [detail, `1er : +${pieces[0]} pièces`]);
+    bouton.addEventListener('click', () => choisirDifficulte(cle));
+    ui.choixDifficulte.append(bouton);
+  }
+  choisirDifficulte(difficulte);
+
+  remplirCartesPistes(ui.choixPiste, choisirPiste);
   choisirPiste(nomPiste);
 
   ui.lancerCourse.addEventListener('click', () => {
@@ -1068,9 +1382,14 @@ function preparer() {
 // ---------------------------------------------------------------------------
 // Liens avec jeu.js
 // ---------------------------------------------------------------------------
-export const enPiste = () => phase === 'decompte' || phase === 'course';
+export const enPiste = () => phase === 'decompte' || phase === 'course'
+  || (reseau !== null && phase === 'arrivee'); // en ligne, on peut partir sans attendre les autres
+export const enLigne = () => reseau !== null;
 export const peutBouger = () => phase === 'course';
 export const peutSauter = () => phase === 'course' && moi.trebuche === 0;
+export const signalerSaut = () => { if (reseau) moi.sauts++; };
+
+const relancer = () => (reseau ? retournerAuSalon() : o.demarrer());
 
 // Touches propres à ce mode. Renvoie true si la touche a été utilisée.
 // On regarde la lettre (e.key) et non l'emplacement : sur un clavier AZERTY, la touche
@@ -1081,7 +1400,7 @@ export function touche(e) {
     return true;
   }
   if (e.key === 'Enter' && phase === 'resultats') {
-    if (!e.repeat) o.demarrer();
+    if (!e.repeat) relancer();
     return true;
   }
   return false;
@@ -1097,7 +1416,7 @@ export function installer(outils) {
     action();
   });
   surClic(ui.boutonCourse, preparer);
-  surClic(ui.revanche, o.demarrer);
+  surClic(ui.revanche, relancer);
   surClic(ui.autreCourse, preparer);
   surClic(ui.accueilCourse, quitter);
   // « pointerdown » et non « click » : immédiat, et marche avec un autre doigt déjà posé
@@ -1112,6 +1431,7 @@ export const debogage = {
   get coureurs() { return coureurs; },
   get elements() { return elements; },
   get bombes() { return bombes; },
+  get moi() { return moi; },
   classement, tirerObjet, utiliserObjet, obstacleDevant, mettreAJour, LONGUEUR_COURSE, NIVEAUX,
   regler: choisirDifficulte,
   choisirPiste,
