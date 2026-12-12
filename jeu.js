@@ -1012,7 +1012,7 @@ function vitesseEffective() {
 }
 
 function lancerDash() {
-  if (partie.etat !== 'course' || partie.dashRestant > 0 || partie.dashRecharge > 0) return;
+  if (enPause || partie.etat !== 'course' || partie.dashRestant > 0 || partie.dashRecharge > 0) return;
   partie.dashRestant = DASH_DUREE;
   sons.dash();
   progresser('dash');
@@ -1156,6 +1156,56 @@ function demarrerRivaux() {
   horloge.getDelta();
 }
 
+// ---------------------------------------------------------------------------
+// Pause : bouton, Échap ou P, et automatique quand la page passe en arrière-plan
+// ---------------------------------------------------------------------------
+const ecranPause = document.getElementById('ecranPause');
+const chiffreReprise = document.getElementById('reprise');
+const PAS_REPRISE = 450; // ms par chiffre du petit décompte avant de repartir
+let enPause = false;
+let minuterieReprise = null;
+
+function mettreEnPause() {
+  if (!partieLancee() || (partie.etat === 'rivaux' && !course.enPiste())) return;
+  clearTimeout(minuterieReprise);
+  chiffreReprise.hidden = true;
+  enPause = true;
+  gestes.clear();
+  musique.arreter();
+  if (!ecranPause.open) ecranPause.showModal();
+}
+
+function reprendre(chiffre = 3) {
+  chiffreReprise.hidden = chiffre === 0;
+  chiffreReprise.textContent = chiffre;
+  if (chiffre > 0) {
+    minuterieReprise = setTimeout(reprendre, PAS_REPRISE, chiffre - 1);
+    return;
+  }
+  enPause = false;
+  horloge.getDelta(); // ne pas compter le temps de la pause
+  if (partie.etat === 'course' || course.debogage.phase === 'course') musique.demarrer();
+}
+
+// Échap ferme le panneau tout seul : même effet que « Reprendre »
+ecranPause.addEventListener('close', () => {
+  document.activeElement?.blur();
+  if (enPause) reprendre();
+});
+document.getElementById('reprendre').addEventListener('click', () => ecranPause.close());
+document.getElementById('abandonner').addEventListener('click', () => {
+  enPause = false;
+  ecranPause.close();
+  fermerTutoriel();
+  if (partie.etat === 'rivaux') course.quitter();
+  else {
+    encaisser(); // les pièces ramassées restent acquises
+    retourAccueil();
+  }
+});
+document.getElementById('boutonPause').addEventListener('click', mettreEnPause);
+document.addEventListener('visibilitychange', () => { if (document.hidden) mettreEnPause(); });
+
 function retourAccueil() {
   reinitialiser();
   viderPiste();
@@ -1172,6 +1222,19 @@ function afficherMenu() {
   ui.depart.hidden = false;
 }
 
+// Fin d'une partie infinie, perdue ou abandonnée : record, tirelire et missions
+function encaisser() {
+  const score = scoreActuel();
+  const ancien = lireMeilleurScore();
+  const record = score > ancien;
+  if (record) ecrire(CLE_MEILLEUR_SCORE, score);
+  remplirTirelire(partie.pieces);
+  progresser('metres', partie.distance);
+  atteindre('score', score);
+  faireLePoint();
+  return { score, ancien, record };
+}
+
 function perdre() {
   changerEtat('fin');
   partie.secousse = 0.6;
@@ -1183,18 +1246,11 @@ function perdre() {
   ui.flash.classList.add('actif');
   sons.gameOver();
   musique.arreter();
-  const score = scoreActuel();
-  const ancien = lireMeilleurScore();
-  const record = score > ancien;
-  if (record) ecrire(CLE_MEILLEUR_SCORE, score);
+  const { score, ancien, record } = encaisser();
   ui.scoreFin.textContent = score;
   ui.meilleurFin.textContent = Math.max(score, ancien);
   ui.record.hidden = !record;
   preparerEnvoi({ score, pieces: partie.pieces });
-  remplirTirelire(partie.pieces);
-  progresser('metres', partie.distance);
-  atteindre('score', score);
-  faireLePoint();
   ui.fin.hidden = false;
   afficherHud();
 }
@@ -1215,7 +1271,7 @@ const joueur = {
 const partieLancee = () => partie.etat === 'course' || partie.etat === 'rivaux';
 
 function changerCouloir(direction) {
-  if (!partieLancee() || (partie.etat === 'rivaux' && !course.peutBouger())) return;
+  if (enPause || !partieLancee() || (partie.etat === 'rivaux' && !course.peutBouger())) return;
   const avant = joueur.couloir;
   joueur.couloir = THREE.MathUtils.clamp(joueur.couloir + direction, -1, 1);
   if (joueur.couloir === avant) return;
@@ -1224,7 +1280,7 @@ function changerCouloir(direction) {
 }
 
 function sauter() {
-  if (!partieLancee() || (partie.etat === 'rivaux' && !course.peutSauter())) return;
+  if (enPause || !partieLancee() || (partie.etat === 'rivaux' && !course.peutSauter())) return;
   if (joueur.auSol) {
     joueur.vy = FORCE_SAUT;
     joueur.auSol = false;
@@ -1239,6 +1295,17 @@ window.addEventListener('keydown', (e) => {
   // Saisie du pseudo, panneau ouvert (classement, boutique…) ou bouton choisi au clavier : ce n'est pas pour le jeu
   if (document.querySelector('dialog[open]') || e.target.closest?.('input')) return;
   if (e.target.closest?.('button') && ['Enter', 'NumpadEnter', 'Space'].includes(e.code)) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return; // raccourcis du navigateur
+  if (e.code === 'Escape' || e.key.toLowerCase() === 'p') {
+    if (!e.repeat) mettreEnPause();
+    e.preventDefault();
+    return;
+  }
+  // Le M se repère par sa lettre : il n'est pas au même endroit sur un clavier AZERTY
+  if (e.key.toLowerCase() === 'm') {
+    if (!e.repeat) afficherBoutonSon(basculerMuet());
+    return;
+  }
   if (partie.etat === 'rivaux' && course.touche(e)) {
     e.preventDefault();
     return;
@@ -1253,9 +1320,6 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   switch (e.code) {
-    case 'KeyM':
-      afficherBoutonSon(basculerMuet());
-      break;
     case 'ArrowLeft':
     case 'KeyA':
       if (!e.repeat) changerCouloir(-1);
@@ -1539,6 +1603,10 @@ function mesurerImages(dt) {
 }
 function boucle() {
   const dt = Math.min(horloge.getDelta(), 1 / 20); // évite les grands sauts si l'onglet était en pause
+  if (enPause) {
+    rendu.render(scene, camera);
+    return;
+  }
 
   let dz = 0;
   let vitesseVue = 0;
@@ -1680,7 +1748,7 @@ course.installer({
   toon, avecContour, bloc, boule, fabriquer, creerHeros,
   deplacerCoureur, animerCoureur, mettreAJourJoueur, ombreSol, ajusterOmbre,
   emettre, geoPoussiere, geoEtincelle, briserObstacle, progresser, faireLePoint,
-  demarrer: demarrerRivaux, retourAccueil,
+  demarrer: demarrerRivaux, retourAccueil, enPause: () => enPause,
   LARGEUR_COULOIR, FORCE_SAUT, HEROS_DEMI_LARGEUR, HEROS_DEMI_PROFONDEUR, largeurPiste,
 });
 
@@ -1690,5 +1758,6 @@ changerEtat('accueil');
 afficherMenu();
 
 window.__jeuDemarre = true;
+document.getElementById('erreur').hidden = true;
 // Accès pratique pour le débogage / les tests dans la console
-window.__jeu = { auto, rendu, reglages, soleil, joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel, course: course.debogage, missions: debogageMissions };
+window.__jeu = { auto, mettreEnPause, get enPause() { return enPause; }, rendu, reglages, soleil, joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel, course: course.debogage, missions: debogageMissions };

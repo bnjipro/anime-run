@@ -506,7 +506,7 @@ function utiliserObjet(c) {
 }
 
 function utiliserMonObjet() {
-  if (phase !== 'course' || !moi.objet) return;
+  if (phase !== 'course' || !moi.objet || o.enPause()) return;
   const { objet } = moi;
   if (!utiliserObjet(moi)) informer(objet === 'tornade' ? 'Personne à proximité !' : 'Personne devant toi !');
 }
@@ -758,7 +758,7 @@ function nettoyer() {
   informer('');
 }
 
-function quitter() {
+export function quitter() {
   nettoyer();
   phase = 'arret';
   for (const { modele, ombre, effets } of monde.rivaux) {
@@ -987,6 +987,7 @@ function preparer() {
 // ---------------------------------------------------------------------------
 // Liens avec jeu.js
 // ---------------------------------------------------------------------------
+export const enPiste = () => phase === 'decompte' || phase === 'course';
 export const peutBouger = () => phase === 'course';
 export const peutSauter = () => phase === 'course' && moi.trebuche === 0;
 

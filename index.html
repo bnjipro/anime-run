@@ -54,7 +54,7 @@
   <button id="boutonObjet" type="button" tabindex="-1" aria-label="Aucun objet" hidden>
     <span id="iconeObjet"></span><kbd class="clavier">Q</kbd>
   </button>
-  <div id="decompte" hidden></div>
+  <div id="decompte" class="grand-chiffre" hidden></div>
 
   <!-- Arrivée du mode Course -->
   <div id="ecranArrivee" class="ecran" hidden>
@@ -142,6 +142,18 @@
     </div>
   </div>
 
+  <!-- Pause (touche Échap ou P) -->
+  <button id="boutonPause" type="button" aria-label="Pause" tabindex="-1">⏸️</button>
+  <dialog id="ecranPause" class="panneau" aria-labelledby="titrePause">
+    <h2 id="titrePause">Pause</h2>
+    <button id="reprendre" class="bouton principal" type="button">Reprendre</button>
+    <div class="boutons">
+      <button class="bouton bouton-reglages" type="button">⚙️ Réglages</button>
+      <button id="abandonner" class="bouton" type="button">Menu</button>
+    </div>
+  </dialog>
+  <div id="reprise" class="grand-chiffre" hidden></div>
+
   <!-- Couper / remettre le son (touche M) -->
   <button id="boutonSon" type="button" aria-label="Couper le son">🔊</button>
 
@@ -222,15 +234,26 @@
 
   <div id="erreur" hidden>
     Le jeu n'a pas pu démarrer.<br>
-    Lance-le via un petit serveur local (voir CLAUDE.md) :<br>
-    <code>python3 -m http.server 8000</code>
+    <span id="conseilErreur">Vérifie ta connexion, puis recharge la page.</span>
   </div>
-  <script type="module" src="jeu.js"></script>
   <script>
-    // Si le module ne démarre pas (ex. ouverture en file://), afficher une aide.
-    setTimeout(function () {
-      if (!window.__jeuDemarre) document.getElementById('erreur').hidden = false;
-    }, 3000);
+    // Si le jeu ne démarre pas, afficher une aide. Une connexion lente n'est pas une erreur : on
+    // n'attend un délai que si rien d'autre ne signale de problème.
+    (function () {
+      function probleme() {
+        if (!window.__jeuDemarre) document.getElementById('erreur').hidden = false;
+      }
+      if (location.protocol === 'file:') {
+        document.getElementById('conseilErreur').innerHTML =
+          'Lance-le via un petit serveur local (voir CLAUDE.md) :<br><code>python3 -m http.server 8000</code>';
+        probleme();
+      }
+      window.addEventListener('error', function (e) { // erreur dans le code, ou fichier .js introuvable
+        if (e.target === window || e.target.tagName === 'SCRIPT') probleme();
+      }, true);
+      setTimeout(probleme, 20000);
+    })();
   </script>
+  <script type="module" src="jeu.js"></script>
 </body>
 </html>

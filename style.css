@@ -121,6 +121,29 @@ canvas {
   box-shadow: 1px 1px 0 #1b1b2f;
 }
 
+/* --- Pause : pendant une partie seulement, au-dessus du bouton son --- */
+#boutonPause {
+  position: fixed;
+  right: 16px;
+  bottom: 80px;
+  z-index: 2;
+  display: none;
+  width: 52px;
+  height: 52px;
+  border: 3px solid #1b1b2f;
+  border-radius: 50%;
+  background: #fff;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 3px 3px 0 #1b1b2f;
+}
+
+body[data-etat="course"] #boutonPause,
+body[data-etat="rivaux"] #boutonPause {
+  display: block;
+}
+
 /* --- Jauge du Dash --- */
 .jauge {
   position: relative;
@@ -252,6 +275,24 @@ canvas {
   -webkit-text-stroke: 3px #1b1b2f;
   text-shadow: 5px 5px 0 #ff4f8b;
   transform: rotate(-4deg);
+}
+
+/* Quand un écran de fin apparaît, un doigt encore en pleine action ne doit rien déclencher */
+#ecranFin .panneau,
+#ecranArrivee .panneau {
+  animation: arrivee-panneau 0.45s ease-out;
+}
+
+@keyframes arrivee-panneau {
+  from {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(40px) scale(0.9);
+  }
+
+  99% {
+    pointer-events: none;
+  }
 }
 
 #ecranFin {
@@ -1559,7 +1600,7 @@ button:focus-visible {
   font: bold 17px "Trebuchet MS", "Segoe UI", sans-serif; /* le Q de Bangers ressemble à un « a » */
 }
 
-#decompte {
+.grand-chiffre {
   position: fixed;
   top: 34%;
   left: 0;
@@ -1714,4 +1755,8 @@ button:focus-visible {
   #ecranPreparation .legende {
     font-size: 15px;
   }
+}
+
+body:has(#erreur:not([hidden])) #chargement {
+  display: none;
 }
