@@ -165,7 +165,7 @@ function entrer({ code, place }, pseudo) {
     ecoutes: [], ecouteEvenements: null,
     enVol: false, envoye: -Infinity, confirme: -Infinity, aEnvoyer: false, refus: 0,
     ecritures: 0,                   // changements du salon pas encore confirmés par le serveur
-    ecartHorloge: 0, precision: Infinity,
+    ecartHorloge: Date.now() / 1000 - maintenant(), precision: Infinity,
   };
   salon = ici;
   const vivant = (action) => (...args) => { if (salon === ici) action(...args); };
@@ -180,6 +180,10 @@ function entrer({ code, place }, pseudo) {
     if (!d.val()) return;
     f.onDisconnect(f.child(refJoueur(code, place), 'absent')).set(true).catch((erreur) => console.warn('En ligne :', erreur));
     ici.aEnvoyer = true;
+  })));
+  // Première estimation de l'heure du serveur, si la course part avant notre propre mesure
+  ici.ecoutes.push(f.onValue(f.ref(f.base, '.info/serverTimeOffset'), vivant((d) => {
+    if (ici.precision === Infinity) ici.ecartHorloge = (Date.now() + (d.val() ?? 0)) / 1000 - maintenant();
   })));
   ici.aEnvoyer = true;              // règle l'horloge à la prochaine seconde
   afficher();
@@ -288,7 +292,7 @@ async function envoyer() {
     });
     ici.refus = 0;
     if (partie && etat?.fini) partie.finiEnvoye = true;
-    if (!partie) await reglerHorloge(ici, avant, maintenant());
+    if (!partie || heureServeur() < partie.depart - 1) await reglerHorloge(ici, avant, maintenant());
   } catch (erreur) {
     console.warn('En ligne : envoi', erreur);
     ici.aEnvoyer = true;
@@ -315,7 +319,7 @@ async function reglerHorloge(ici, avant, apres) {
   ici.precision = apres - avant;
   ici.ecartHorloge = vu / 1000 - (avant + apres) / 2;
 }
-const heureServeur = () => (salon.precision < Infinity ? maintenant() + salon.ecartHorloge : Date.now() / 1000);
+const heureServeur = () => maintenant() + salon.ecartHorloge;
 
 // ---------------------------------------------------------------------------
 // Course
