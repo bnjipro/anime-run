@@ -1,6 +1,7 @@
 // Anime Run — étape 4 : maillot de bain + sons et musique (voir son.js).
 import * as THREE from 'three';
 import { preparer as preparerSon, activer as activerSon, basculerMuet, estMuet, sons, musique } from './son.js';
+import { preparerEnvoi, classementOuvert } from './classement.js';
 
 // ---------------------------------------------------------------------------
 // Réglages
@@ -1046,6 +1047,7 @@ function perdre() {
   ui.scoreFin.textContent = score;
   ui.meilleurFin.textContent = Math.max(score, ancien);
   ui.record.hidden = !record;
+  preparerEnvoi({ score, pieces: partie.pieces });
   ui.fin.hidden = false;
   afficherHud();
 }
@@ -1080,6 +1082,9 @@ function sauter() {
 
 window.addEventListener('keydown', (e) => {
   activerSon(); // le navigateur n'autorise le son qu'après un geste du joueur
+  // Saisie du pseudo, classement ouvert ou bouton choisi au clavier : ce n'est pas pour le jeu
+  if (classementOuvert() || e.target.closest?.('input')) return;
+  if (e.target.closest?.('button') && ['Enter', 'NumpadEnter', 'Space'].includes(e.code)) return;
   switch (e.code) {
     case 'KeyM':
       afficherBoutonSon(basculerMuet());
@@ -1107,7 +1112,7 @@ window.addEventListener('keydown', (e) => {
       break;
     case 'Enter':
     case 'NumpadEnter':
-      if (partie.etat === 'fin') demarrer();
+      if (partie.etat === 'fin' && !e.repeat) demarrer();
       e.preventDefault();
       break;
   }
@@ -1125,10 +1130,11 @@ window.addEventListener('pointerup', () => activerSon()); // au doigt, c'est le 
 // le geste pour un défilement, un zoom ou une sélection de texte.
 const gestes = new Map(); // un geste par doigt posé
 const ecouteTactile = { passive: false };
-const surBouton = (e) => e.target instanceof Element && e.target.closest('button') !== null;
+// Boutons, champ du pseudo et panneau du classement : on laisse faire le navigateur
+const surInterface = (e) => e.target instanceof Element && e.target.closest('button, input, dialog') !== null;
 
 window.addEventListener('touchstart', (e) => {
-  if (surBouton(e)) return; // laisse le navigateur produire le clic
+  if (surInterface(e)) return; // laisse le navigateur produire le clic
   if (e.cancelable) e.preventDefault();
   // Le toucher qui lance la partie peut se prolonger en glissé, mais n'est pas un saut
   const depart = partie.etat === 'accueil';
@@ -1140,7 +1146,7 @@ window.addEventListener('touchstart', (e) => {
 }, ecouteTactile);
 
 window.addEventListener('touchmove', (e) => {
-  if (surBouton(e)) return;
+  if (surInterface(e)) return;
   if (e.cancelable) e.preventDefault();
   for (const doigt of e.changedTouches) {
     const geste = gestes.get(doigt.identifier);
@@ -1169,7 +1175,7 @@ window.addEventListener('touchcancel', (e) => {
 
 // Au doigt, c'est « touchstart » ci-dessus qui lance la partie
 ui.depart.addEventListener('pointerdown', (e) => {
-  if (e.pointerType !== 'touch') demarrer();
+  if (e.pointerType !== 'touch' && !surInterface(e)) demarrer();
 });
 
 // Bouton son (coin de l'écran) ; la touche M fait la même chose

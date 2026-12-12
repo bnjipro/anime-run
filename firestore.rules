@@ -1,0 +1,29 @@
+rules_version = '2';
+
+// Règles du classement d'Anime Run, à coller dans la console Firebase
+// (Firestore Database → Règles → Publier).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /scores/{id} {
+      // Tout le monde peut lire le classement
+      allow read: if true;
+
+      // On peut seulement ajouter un score, avec exactement ces quatre champs
+      allow create: if request.resource.data.keys().hasOnly(['pseudo', 'score', 'pieces', 'date'])
+        && request.resource.data.keys().hasAll(['pseudo', 'score', 'pieces', 'date'])
+        && request.resource.data.pseudo is string
+        && request.resource.data.pseudo.size() >= 3
+        && request.resource.data.pseudo.size() <= 12
+        && request.resource.data.score is int
+        && request.resource.data.score >= 0
+        && request.resource.data.score <= 100000
+        && request.resource.data.pieces is int
+        && request.resource.data.pieces >= 0
+        && request.resource.data.pieces <= 10000
+        && request.resource.data.date == request.time;
+
+      // Jamais modifier ni supprimer
+      allow update, delete: if false;
+    }
+  }
+}

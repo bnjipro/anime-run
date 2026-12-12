@@ -301,6 +301,151 @@ canvas {
   box-shadow: 1px 1px 0 #1b1b2f;
 }
 
+/* --- Envoi du score et classement en ligne --- */
+.bouton {
+  padding: 8px 20px;
+  border: 3px solid #1b1b2f;
+  border-radius: 999px;
+  background: #fff;
+  color: #1b1b2f;
+  font: inherit;
+  font-size: 20px;
+  letter-spacing: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 3px 3px 0 #1b1b2f;
+}
+
+.bouton:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #1b1b2f;
+}
+
+.bouton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* En bas de l'écran de départ, pour ne pas cacher le héros */
+#ecranDepart .bouton-classement {
+  position: absolute;
+  bottom: 24px;
+}
+
+#formulaireScore,
+.boutons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.boutons #rejouer {
+  margin-top: 0;
+}
+
+#envoyerScore {
+  background: #ffe14f;
+}
+
+#pseudo {
+  width: 190px;
+  padding: 8px 16px;
+  border: 3px solid #1b1b2f;
+  border-radius: 999px;
+  background: #fff;
+  color: #1b1b2f;
+  font: inherit;
+  font-size: 20px; /* sous 16 px, l'iPhone zoomerait sur le champ */
+  letter-spacing: inherit;
+  text-align: center;
+  -webkit-user-select: text; /* sinon Safari bloque la saisie */
+  user-select: text;
+}
+
+.message {
+  max-width: 340px;
+  font-size: 18px;
+}
+
+.message:empty {
+  display: none;
+}
+
+#ecranClassement {
+  width: min(440px, 94vw);
+  max-height: 92vh;
+  margin: auto;
+  padding: 24px;
+  overflow-y: auto;
+  color: #1b1b2f;
+  text-align: center;
+  touch-action: pan-y; /* le doigt peut faire défiler la liste */
+}
+
+#ecranClassement:not([open]) {
+  display: none;
+}
+
+#ecranClassement::backdrop {
+  background: rgba(27, 27, 47, 0.5);
+}
+
+#ecranClassement h2 {
+  font-size: 36px;
+  font-weight: normal;
+}
+
+#listeClassement {
+  width: 100%;
+  list-style: none;
+}
+
+#listeClassement li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px;
+  border: 3px solid transparent;
+  border-radius: 12px;
+}
+
+#listeClassement li.moi {
+  border-color: #1b1b2f;
+  background: #ffe14f;
+}
+
+#listeClassement .rang {
+  width: 30px;
+}
+
+#listeClassement .nom {
+  flex: 1;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#listeClassement .pieces::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 5px;
+  border: 2px solid #1b1b2f;
+  border-radius: 50%;
+  background: #ffc83d;
+}
+
+#listeClassement .points {
+  min-width: 70px;
+  font-size: 24px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .panneau small {
   opacity: 0.7;
   font-size: 17px;
@@ -362,6 +507,49 @@ canvas {
 
   .jauge {
     width: 60px;
+  }
+}
+
+/* Téléphone : le panneau de fin doit tenir à l'écran, même à l'horizontale */
+@media (max-width: 500px), (max-height: 560px) {
+  #ecranFin .panneau {
+    max-width: 96vw;
+    gap: 6px;
+    padding: 14px 18px;
+  }
+
+  #ecranFin .panneau h1 {
+    margin-bottom: 0;
+    font-size: 40px;
+  }
+
+  #rejouer {
+    padding: 8px 24px;
+    font-size: 22px;
+  }
+}
+
+@media (max-width: 500px) {
+  #ecranClassement {
+    padding: 18px 12px;
+    font-size: 18px;
+  }
+
+  #listeClassement li {
+    gap: 8px;
+    padding: 4px 6px;
+  }
+
+  #listeClassement .points {
+    min-width: 58px;
+    font-size: 21px;
+  }
+}
+
+@media (max-height: 560px) {
+  #ecranDepart {
+    gap: 12px;
+    padding-top: 4vh;
   }
 }
 

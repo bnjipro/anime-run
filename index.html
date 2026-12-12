@@ -54,6 +54,7 @@
       <span>Touche ou glisse ↑ sauter</span>
       <span>Glisse ↓ dash</span>
     </div>
+    <button class="bouton bouton-classement" type="button">🏆 Classement</button>
   </div>
 
   <!-- Écran de fin -->
@@ -63,10 +64,27 @@
       <p class="nouveau-record" id="nouveauRecord" hidden>Nouveau record !</p>
       <p>Score <b id="scoreFin">0</b></p>
       <p>Meilleur <b id="meilleurFin">0</b></p>
-      <button id="rejouer" type="button">Rejouer</button>
+      <form id="formulaireScore" novalidate>
+        <input id="pseudo" type="text" maxlength="12" placeholder="Ton pseudo" aria-label="Ton pseudo"
+          autocomplete="nickname" autocapitalize="off" spellcheck="false" enterkeyhint="send">
+        <button id="envoyerScore" class="bouton" type="submit">Envoyer mon score</button>
+      </form>
+      <p id="messageEnvoi" class="message" role="status"></p>
+      <div class="boutons">
+        <button id="rejouer" type="button">Rejouer</button>
+        <button class="bouton bouton-classement" type="button">🏆 Classement</button>
+      </div>
       <small class="clavier">ou appuie sur Entrée</small>
     </div>
   </div>
+
+  <!-- Classement en ligne (rempli par classement.js) -->
+  <dialog id="ecranClassement" class="panneau" aria-labelledby="titreClassement">
+    <h2 id="titreClassement">🏆 Classement</h2>
+    <p id="messageClassement" class="message" role="status"></p>
+    <ol id="listeClassement"></ol>
+    <button id="fermerClassement" class="bouton" type="button">Fermer</button>
+  </dialog>
 
   <div id="erreur" hidden>
     Le jeu n'a pas pu démarrer.<br>

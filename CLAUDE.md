@@ -14,6 +14,9 @@ Jeu de course sans fin en 3D, style anime, dans le navigateur.
 - `jeu.js` : tout le jeu (scène, piste, héros, contrôles, boucle, redimensionnement).
 - `favicon.svg`, `apple-touch-icon.png` (le même en 180 × 180) : icônes du site.
 - `son.js` : effets sonores et musique, synthétisés avec la Web Audio API (aucun fichier audio).
+- `classement.js` : classement en ligne (config Firebase, envoi du score, panneau top 10).
+- `firestore.rules` : règles de sécurité de la base. Ce fichier n'est pas déployé tout seul :
+  après une modification, le recoller dans la console Firebase (Firestore → Règles → Publier).
 
 ## Lancer le jeu
 Le double-clic sur `index.html` ne marche pas : les navigateurs bloquent les modules ES
@@ -69,6 +72,13 @@ python3 -m http.server 8000
 - Obstacles et pièces sont réutilisés via une réserve (`reserve`, `placer`, `retirer`).
 - Collisions par boîtes alignées, « balayées » en z (pas de traversée à grande vitesse).
 - Score = distance + 10 × pièces ; meilleur score dans `localStorage` (`animeRun.meilleurScore`).
+- Classement en ligne : projet Firebase `anime-run-d81fa`, collection Firestore `scores`
+  (`pseudo`, `score`, `pieces`, `date`). SDK « lite » 12.7.0 chargé depuis gstatic par
+  `import()` à la première utilisation : hors ligne ou en cas d'erreur, petit message et le jeu
+  continue. Un envoi par partie (`preparerEnvoi`, appelé par `perdre`). Pseudo gardé dans
+  `animeRun.pseudo` ; les identifiants de mes scores dans `animeRun.mesScores` (ligne
+  surlignée). Les limites (pseudo, score) sont à garder identiques dans `classement.js` et
+  `firestore.rules`. Les pseudos viennent d'inconnus : toujours `textContent`, jamais `innerHTML`.
 - La vitesse monte de `VITESSE_DEPART` à `VITESSE_MAX` (`ACCELERATION` par seconde).
 - Performance mesurée (Chrome, Apple M5, sans limite d'images) : ~500 images/s.
 - Rendu toon : `MeshToonMaterial` avec un dégradé à 3 paliers (`gradientMap`) et
