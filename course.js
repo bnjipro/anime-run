@@ -128,7 +128,7 @@ let bombes = [];
 
 const ui = Object.fromEntries([
   'hudCourse', 'placeCourse', 'rail', 'infoCourse', 'boutonObjet', 'iconeObjet', 'decompte', 'encre',
-  'ecranArrivee', 'titreArrivee', 'podium', 'quatrieme', 'piecesCourse', 'revanche', 'accueilCourse', 'boutonCourse',
+  'ecranArrivee', 'titreArrivee', 'classementCourse', 'piecesCourse', 'revanche', 'accueilCourse', 'boutonCourse',
   'ecranPreparation', 'choixDifficulte', 'choixPiste', 'lancerCourse', 'fermerPreparation', 'autreCourse',
 ].map((id) => [id, document.getElementById(id)]));
 
@@ -243,8 +243,16 @@ function creerEffets() {
     b.position.set(x, y, z);
     encre.add(b);
   }
-  groupe.add(tornade, encre);
-  groupe.userData = { tornade, encre };
+  const etoiles = new THREE.Group();
+  etoiles.position.y = 3;
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const etoile = new THREE.Mesh(monde.geoEtoile, i % 2 ? monde.matEtoile : monde.matEtoile2);
+    etoile.position.set(Math.cos(a) * 0.75, Math.sin(a * 2) * 0.08, Math.sin(a) * 0.75);
+    etoiles.add(etoile);
+  }
+  groupe.add(tornade, encre, etoiles);
+  groupe.userData = { tornade, encre, etoiles };
   o.scene.add(groupe);
   return groupe;
 }
@@ -257,6 +265,9 @@ function creerMonde() {
     reserve: { barriere: [], bloc: [], boite: [], bombe: [] },
     geoBoite: new THREE.BoxGeometry(1, 1, 1),
     matBoite: new THREE.MeshBasicMaterial({ map: texturePoint }),
+    geoEtoile: new THREE.OctahedronGeometry(0.17, 0),
+    matEtoile: new THREE.MeshBasicMaterial({ color: 0xffe14f }),
+    matEtoile2: new THREE.MeshBasicMaterial({ color: 0xffffff }),
     geoAnneau: new THREE.TorusGeometry(1, 0.09, 8, 28),
     matTornade: new THREE.MeshBasicMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.8, depthWrite: false }),
   };
@@ -276,6 +287,80 @@ function creerMonde() {
     return { modele, etiquette, ombre, effets: creerEffets() };
   });
   monde.mesEffets = creerEffets();
+  monde.podium = creerPodium();
+  o.scene.add(monde.podium);
+}
+
+// ---------------------------------------------------------------------------
+// Podium 3D : les trois premiers sur les marches, le quatrième à côté
+// ---------------------------------------------------------------------------
+export const Z_PODIUM = -4;
+const MARCHES = [ // du 1er au 4e : place, hauteur, pose et couleur
+  { x: 0, h: 1.3, pose: 'victoire', couleur: 0xffc83d },
+  { x: -1.75, h: 0.85, pose: 'salut', couleur: 0xd5dbea },
+  { x: 1.75, h: 0.5, pose: 'bravo', couleur: 0xf0a267 },
+  { x: 3.35, h: 0, pose: 'decu', couleur: null },
+];
+
+function creerPodium() {
+  const podium = new THREE.Group();
+  MARCHES.forEach(({ x, h, couleur }, i) => {
+    if (couleur === null) return;
+    const marche = o.bloc(1.7, h, 1.7, couleur);
+    marche.position.set(x, h / 2, 0);
+    const numero = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.95, Math.min(0.8, h * 0.85)),
+      new THREE.MeshBasicMaterial({ map: textureTexte(String(i + 1), '#ffffff', null, 128, 108), transparent: true }),
+    );
+    numero.position.set(x, h / 2, 0.87);
+    podium.add(marche, numero);
+  });
+  podium.position.z = Z_PODIUM;
+  podium.visible = false;
+  return podium;
+}
+
+export const auPodium = () => phase === 'resultats';
+
+function installerPodium(ordre) {
+  monde.podium.visible = true;
+  monde.piste.visible = false;
+  ordre.forEach((c, rang) => {
+    const { x, h } = MARCHES[rang];
+    Object.assign(c.p, { tempsCourse: rang * 2, trebuche: 0, glisse: 0, ecart: 0, auSol: true });
+    c.modele.position.set(x, h, Z_PODIUM);
+    c.modele.rotation.y = Math.PI + (rang === 3 ? 0.35 : -x * 0.06);
+    c.modele.visible = true;
+    for (const effet of Object.values(c.trois.effets.userData)) effet.visible = false;
+    const ombre = c.rival ? c.trois.ombre : o.ombreSol;
+    ombre.visible = true;
+    ombre.position.set(x, h + 0.02, Z_PODIUM);
+    ombre.scale.setScalar(1);
+    if (c.rival) {
+      c.trois.etiquette.scale.set(1.5, 0.56, 1);
+      c.trois.etiquette.position.y = rang === 0 ? 3.95 : 3.2; // le premier saute
+    }
+  });
+}
+
+let minuteurConfettis = 0;
+function animerPodium(dt) {
+  const ordre = classement();
+  ordre.forEach((c, rang) => o.animerCoureur(c.modele, c.p, dt, 0, MARCHES[rang].pose));
+  minuteurConfettis -= dt;
+  if (minuteurConfettis <= 0 && ordre[3] !== moi) {
+    minuteurConfettis = 0.06;
+    o.emettre(o.geoEtincelle, auHasard([0xff4f8b, 0xffe14f, 0x3ee8ff, 0x35c46a, 0xffffff]), hasard(-4.5, 4.5), hasard(5, 6.5), Z_PODIUM + hasard(-1.5, 1.5),
+      hasard(-1, 1), hasard(-1, 0), 0, hasard(1.4, 2.2), hasard(0.8, 1.4), -0.2, 2, false);
+  }
+}
+
+function rangerPodium() {
+  monde.podium.visible = false;
+  monde.piste.visible = true;
+  o.ombreSol.position.y = 0.02;
+  o.ombreSol.position.z = 0;
+  for (const { modele } of monde.rivaux) modele.rotation.y = 0;
 }
 
 const zDe = (d) => moi.d - d;
@@ -323,12 +408,6 @@ function afficherRival(c) {
 
 function afficherEffets(c, dt) {
   const { corps } = c.modele.userData;
-  if (c.trebuche > 0) {
-    // Le coureur part en avant, se rattrape et titube
-    const t = 1 - c.trebuche / DUREE_TREBUCHE;
-    corps.rotation.x = -1.15 * Math.sin(Math.PI * Math.min(1, t * 1.15)) - 0.1;
-    corps.rotation.z = Math.sin(t * 22) * 0.3 * (1 - t);
-  }
   if (c.tornade > 0) corps.rotation.y = c.tornade * 16;
 
   const { effets } = c.trois;
@@ -336,6 +415,9 @@ function afficherEffets(c, dt) {
   effets.position.set(c.p.x, c.p.y, z);
   effets.userData.tornade.visible = c.tornade > 0;
   effets.userData.tornade.rotation.y += dt * 14;
+  // Étoiles qui tournent autour de la tête quand il trébuche
+  effets.userData.etoiles.visible = c.trebuche > 0.2 && c.modele.visible;
+  effets.userData.etoiles.rotation.y += dt * 7;
   effets.userData.encre.visible = c.rival && c.encre > 0 && c.modele.visible;
 
   if (c.turbo > 0 && z < 5 && z > -80 && Math.random() < dt * 60) {
@@ -669,11 +751,12 @@ function avancerCoureur(c, dt) {
   c.v = c.arrivee !== null ? Math.min(c.v, visee) : c.v + (visee - c.v) * (1 - Math.exp(-5 * dt));
   c.d += c.v * dt;
 
-  const attente = c.v < 0.8;
+  const pose = c.v < 0.8 ? 'attente' : 'course';
+  c.p.trebuche = c.trebuche / DUREE_TREBUCHE;
   if (c.rival) {
     o.deplacerCoureur(c.p, dt);
-    o.animerCoureur(c.modele, c.p, dt, c.v, attente);
-  } else o.mettreAJourJoueur(dt, c.v, attente);
+    o.animerCoureur(c.modele, c.p, dt, c.v, pose, c.turbo > 0 ? 1 : 0);
+  } else o.mettreAJourJoueur(dt, c.v, pose);
 
   if (enCourse(c)) {
     verifierContacts(c, avant);
@@ -696,9 +779,11 @@ export function mettreAJour(dt) {
 
   if (phase === 'decompte') {
     for (const c of coureurs) {
-      if (c.rival) o.animerCoureur(c.modele, c.p, dt, 0, true);
+      if (c.rival) o.animerCoureur(c.modele, c.p, dt, 0, 'attente');
     }
-    o.mettreAJourJoueur(dt, 0, true);
+    o.mettreAJourJoueur(dt, 0, 'attente');
+  } else if (phase === 'resultats') {
+    animerPodium(dt);
   } else {
     for (const c of coureurs) avancerCoureur(c, dt);
     avancerBombes(dt);
@@ -716,6 +801,7 @@ export function mettreAJour(dt) {
   partie.boost += ((moi.turbo > 0 ? 1 : 0) - partie.boost) * (1 - Math.exp(-8 * dt));
   if (partie.boost < 0.001) partie.boost = 0;
 
+  if (phase === 'resultats') return 0;
   afficherElements();
   for (const c of coureurs) {
     if (c.rival) afficherRival(c);
@@ -751,6 +837,7 @@ export function lancer() {
 
 // Retire tout ce que la course a posé dans la scène
 function nettoyer() {
+  rangerPodium();
   for (const e of elements) if (e.mesh) rangerElement(e);
   elements = [];
   while (bombes.length) retirerBombe(0);
@@ -762,9 +849,10 @@ export function quitter() {
   nettoyer();
   phase = 'arret';
   for (const { modele, ombre, effets } of monde.rivaux) {
-    modele.visible = ombre.visible = effets.userData.tornade.visible = effets.userData.encre.visible = false;
+    modele.visible = ombre.visible = false;
+    for (const effet of Object.values(effets.userData)) effet.visible = false;
   }
-  monde.mesEffets.userData.tornade.visible = false;
+  for (const effet of Object.values(monde.mesEffets.userData)) effet.visible = false;
   monde.piste.position.z = -500; // lignes et arche hors de vue, pour le mode infini
   ui.hudCourse.hidden = ui.boutonObjet.hidden = ui.decompte.hidden = ui.ecranArrivee.hidden = true;
   o.retourAccueil();
@@ -887,23 +975,16 @@ function afficherResultats() {
   const place = ordre.indexOf(moi);
   informer('');
   ui.titreArrivee.textContent = place === 0 ? 'Victoire !' : `${NOM_PLACE[place]} place`;
-  ui.podium.replaceChildren(...[1, 0, 2].map((rang) => { // le premier au milieu
-    const marche = document.createElement('div');
-    marche.className = `marche p${rang + 1}`;
+  installerPodium(ordre);
+  ui.classementCourse.replaceChildren(...ordre.map((c, rang) => {
+    const ligne = document.createElement('li');
+    ligne.classList.toggle('moi', c === moi);
     const pastille = document.createElement('span');
     pastille.className = 'pastille';
-    pastille.style.background = ordre[rang].teinte;
-    const nom = document.createElement('span');
-    nom.textContent = ordre[rang].nom;
-    nom.classList.toggle('moi', rang === place);
-    const socle = document.createElement('div');
-    socle.className = 'socle';
-    socle.textContent = NOM_PLACE[rang];
-    marche.append(pastille, nom, socle);
-    return marche;
+    pastille.style.background = c.teinte;
+    ligne.append(`${NOM_PLACE[rang]}`, pastille, c.nom);
+    return ligne;
   }));
-  ui.quatrieme.textContent = `4e : ${ordre[3].nom}`;
-  ui.quatrieme.classList.toggle('moi', place === 3);
   ui.piecesCourse.textContent = niveau.pieces[place];
   ui.hudCourse.hidden = true;
   ui.ecranArrivee.hidden = false;

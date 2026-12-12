@@ -1614,52 +1614,58 @@ button:focus-visible {
   pointer-events: none;
 }
 
+/* Le podium est en 3D : le panneau se range à droite, ou en bas si l'écran est en hauteur */
 #ecranArrivee {
-  background: rgba(27, 27, 47, 0.35);
-}
-
-#podium {
-  display: flex;
   align-items: flex-end;
-  gap: 6px;
+  padding: 16px clamp(16px, 5vw, 80px);
 }
 
-.marche {
+#ecranArrivee .panneau {
+  width: min(400px, 42vw);
+  padding: 22px 20px;
+}
+
+#ecranArrivee h1 {
+  font-size: clamp(36px, 5vw, 62px);
+}
+
+#classementCourse {
   display: flex;
   flex-direction: column;
-  align-items: center;
   gap: 4px;
-  width: 96px;
-}
-
-.marche .socle {
   width: 100%;
-  border: 3px solid #1b1b2f;
-  border-radius: 10px 10px 0 0;
-  color: #1b1b2f;
-  font-size: 34px;
+  list-style: none;
 }
 
-.marche.p1 .socle {
-  height: 104px;
-  background: #ffc83d;
+#classementCourse li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 14px;
+  border: 3px solid transparent;
+  border-radius: 12px;
+  font-size: 22px;
 }
 
-.marche.p2 .socle {
-  height: 76px;
-  background: #d5dbea;
-}
-
-.marche.p3 .socle {
-  height: 54px;
-  background: #f0a267;
-}
-
-.marche .moi,
-#quatrieme.moi {
-  padding: 0 10px;
-  border-radius: 999px;
+#classementCourse .moi {
+  border-color: #1b1b2f;
   background: #ffe14f;
+}
+
+#classementCourse .pastille {
+  width: 22px;
+  height: 22px;
+}
+
+@media (max-aspect-ratio: 115/100) {
+  #ecranArrivee {
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  #ecranArrivee .panneau {
+    width: min(460px, 100%);
+  }
 }
 
 #gainCourse {
@@ -1670,30 +1676,18 @@ button:focus-visible {
 
 @media (max-width: 500px), (max-height: 560px) {
   #ecranArrivee .panneau {
-    max-width: 96vw;
     gap: 6px;
-    padding: 12px 18px;
+    padding: 10px 14px;
+  }
+
+  #classementCourse li {
+    padding: 1px 12px;
+    font-size: 18px;
   }
 
   #ecranArrivee .panneau h1 {
     margin-bottom: 0;
-    font-size: 38px;
-  }
-
-  .marche.p1 .socle {
-    height: 72px;
-  }
-
-  .marche.p2 .socle {
-    height: 54px;
-  }
-
-  .marche.p3 .socle {
-    height: 42px;
-  }
-
-  .marche .socle {
-    font-size: 26px;
+    font-size: 32px;
   }
 
   #infoCourse {
@@ -1758,5 +1752,11 @@ button:focus-visible {
 }
 
 body:has(#erreur:not([hidden])) #chargement {
+  display: none;
+}
+
+/* Sur le podium, il n'y a rien à mettre en pause, et le panneau prend la place des boutons */
+body:has(#ecranArrivee:not([hidden])) #boutonPause,
+body:has(#ecranArrivee:not([hidden])) #boutonSon {
   display: none;
 }

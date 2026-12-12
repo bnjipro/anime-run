@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { preparer as preparerSon, activer as activerSon, basculerMuet, estMuet, sons, musique } from './son.js';
 import { preparerEnvoi } from './classement.js';
 import { couleursEquipees, remplirTirelire, installerBoutique } from './boutique.js';
-import { installerFusion, compacter, recolorer } from './fusion.js';
+import { installerHeros, creerHeros, colorerHeros, animerCoureur } from './heros.js';
+import { installerFusion, compacter } from './fusion.js';
 import { installerDecor, choisirPiste, pisteActuelle, animerDecorLointain, avancerPiste, montrerContours } from './decor.js';
 import { reglages, surReglage, seuilGlisse, QUALITES } from './reglages.js';
 import { lancerTutoriel, tutorielActif, tutorielAFaire, oublierTutoriel, fermerTutoriel, signaler } from './tutoriel.js';
@@ -179,165 +180,16 @@ function changerPiste(nom) {
 }
 
 // ---------------------------------------------------------------------------
-// Héros : personnage original fait de cubes et de sphères
+// Héros (modèle et animations : voir heros.js)
 // ---------------------------------------------------------------------------
-// Chaque héros (celui du jeu, celui de la boutique) a ses propres matériaux pour les parties
-// qui changent avec le look ; les couleurs sont dans boutique.js (LOOKS).
-function creerHeros(couleurs) {
-  const heros = new THREE.Group();
-  const corps = new THREE.Group(); // tout ce qui s'incline / rebondit
-  heros.add(corps);
-
-  const peau = 0xffd7b5;
-  const materiaux = {};
-  for (const [partie, couleur] of Object.entries(couleurs)) {
-    materiaux[partie] = new THREE.MeshToonMaterial({ color: couleur, gradientMap: degradeToon });
-  }
-  // haut = lycra de surf, bande = sa rayure, short = short de bain, pois = ses pois,
-  // elastique et verres = lunettes de natation
-  const { cheveux, haut, bande: rayure, short, pois, echarpe, tongs, elastique: sangle, verres } = materiaux;
-
-  // Buste : lycra de surf avec une bande
-  const buste = bloc(0.8, 0.85, 0.5, haut);
-  buste.position.y = 1.3;
-  corps.add(buste);
-  const bande = bloc(0.82, 0.14, 0.52, rayure, false);
-  bande.position.y = 1.2;
-  corps.add(bande);
-
-  // Short de bain à pois (bassin)
-  const bassin = bloc(0.84, 0.32, 0.54, short);
-  bassin.position.y = 0.78;
-  corps.add(bassin);
-  for (const [x, y] of [[-0.25, 0.84], [0.05, 0.72], [0.3, 0.86]]) {
-    for (const z of [-0.28, 0.28]) {
-      const p = boule(0.06, pois, false);
-      p.scale.z = 0.3;
-      p.position.set(x, y, z);
-      corps.add(p);
-    }
-  }
-
-  // Écharpe qui flotte
-  const col = bloc(0.9, 0.18, 0.6, echarpe);
-  col.position.y = 1.75;
-  corps.add(col);
-  const pan = new THREE.Group();
-  pan.add(bloc(0.22, 0.12, 0.7, echarpe));
-  pan.position.set(0.25, 1.72, 0.55);
-  corps.add(pan);
-
-  // Tête : grosse sphère, grands yeux, cheveux en pointes (cubes tournés)
-  const tete = new THREE.Group();
-  tete.position.y = 2.25;
-  corps.add(tete);
-  tete.add(boule(0.48, peau));
-  const cheveuxBase = boule(0.52, cheveux);
-  cheveuxBase.scale.set(1, 0.75, 1);
-  cheveuxBase.position.set(0, 0.16, 0.05);
-  tete.add(cheveuxBase);
-  // Lunettes de natation relevées sur le front (élastique tout autour de la tête)
-  const elastique = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.045, 8, 32), toon(sangle));
-  elastique.rotation.x = Math.PI / 2 + 0.35; // plus haut devant, au niveau des verres
-  elastique.position.y = 0.14;
-  tete.add(elastique);
-  for (const cote of [-1, 1]) {
-    const verre = boule(0.12, verres);
-    verre.scale.set(1, 0.75, 0.5);
-    verre.position.set(cote * 0.17, 0.3, -0.42);
-    tete.add(verre);
-  }
-  for (let i = 0; i < 5; i++) {
-    const meche = bloc(0.22, 0.22, 0.55, cheveux);
-    const a = (i / 4 - 0.5) * 1.6;
-    meche.position.set(Math.sin(a) * 0.35, 0.35 + Math.cos(a) * 0.08, 0.3);
-    meche.rotation.set(0.6, a * 0.5, 0.785);
-    tete.add(meche);
-  }
-  // Yeux (côté -z : le héros court vers l'horizon, on voit surtout son dos,
-  // mais on les voit pendant les changements de couloir)
-  for (const cote of [-1, 1]) {
-    const oeil = boule(0.11, 0x1b1b2f, false);
-    oeil.scale.set(0.8, 1.2, 0.5);
-    oeil.position.set(cote * 0.18, -0.02, -0.43);
-    tete.add(oeil);
-    const reflet = boule(0.035, 0xffffff, false);
-    reflet.position.set(cote * 0.18 + 0.03, 0.04, -0.48);
-    tete.add(reflet);
-  }
-
-  // Petit sourire et joues roses
-  const sourire = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.02, 6, 12, Math.PI), toon(0x8a2f3f));
-  sourire.rotation.z = Math.PI;
-  sourire.position.set(0, -0.17, -0.45);
-  tete.add(sourire);
-  for (const cote of [-1, 1]) {
-    const joue = boule(0.07, 0xff9d94, false);
-    joue.scale.set(1.2, 0.7, 0.3);
-    joue.position.set(cote * 0.28, -0.15, -0.38);
-    tete.add(joue);
-  }
-
-  // Membres avec pivot à l'épaule / à la hanche pour l'animation de course
-  function membre(l, h, couleur, x, y) {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, y, 0);
-    const m = bloc(l, h, l, couleur);
-    m.position.y = -h / 2;
-    pivot.add(m);
-    corps.add(pivot);
-    return pivot;
-  }
-  const brasG = membre(0.24, 0.7, peau, -0.55, 1.65);
-  const brasD = membre(0.24, 0.7, peau, 0.55, 1.65);
-  const jambeG = membre(0.28, 0.85, peau, -0.2, 0.88);
-  const jambeD = membre(0.28, 0.85, peau, 0.2, 0.88);
-  // Manches courtes du lycra
-  for (const bras of [brasG, brasD]) {
-    const manche = bloc(0.3, 0.26, 0.3, haut);
-    manche.position.y = -0.12;
-    bras.add(manche);
-  }
-  // Jambes du short, puis tongs (semelle + lanière) sous des pieds nus
-  for (const jambe of [jambeG, jambeD]) {
-    const jambeShort = bloc(0.36, 0.34, 0.38, short);
-    jambeShort.position.y = -0.14;
-    jambe.add(jambeShort);
-    const pied = bloc(0.28, 0.14, 0.42, peau);
-    pied.position.set(0, -0.84, -0.06);
-    jambe.add(pied);
-    const semelle = bloc(0.34, 0.07, 0.5, tongs);
-    semelle.position.set(0, -0.93, -0.06);
-    jambe.add(semelle);
-    const laniere = bloc(0.3, 0.05, 0.06, tongs, false);
-    laniere.position.set(0, -0.76, -0.14);
-    jambe.add(laniere);
-  }
-
-  // Chaque partie articulée devient 2 objets (couleurs et traits noirs) au lieu d'une dizaine
-  const parties = new Set([corps, tete, brasG, brasD, jambeG, jambeD, pan]);
-  for (const partie of parties) compacter(partie, parties);
-  for (const m of tete.children) m.receiveShadow = false; // sinon les cheveux zèbrent le visage
-  const colores = [];
-  heros.traverse((m) => { if (m.userData.plages) colores.push(m); });
-
-  heros.userData = { corps, tete, brasG, brasD, jambeG, jambeD, pan, materiaux, colores };
-  return heros;
-}
-
-function colorerHeros(heros, couleurs) {
-  for (const [partie, couleur] of Object.entries(couleurs)) {
-    heros.userData.materiaux[partie].color.setHex(couleur);
-  }
-  heros.userData.colores.forEach(recolorer);
-}
-
+installerHeros({ bloc, boule, toon, degradeToon, FORCE_SAUT });
 const heros = creerHeros(couleursEquipees());
 scene.add(heros);
 installerBoutique({
   creer: () => creerHeros(couleursEquipees()),
   colorer: colorerHeros,
   equiper: (couleurs) => colorerHeros(heros, couleurs),
+  animer: animerCoureur,
 });
 
 // Ombre ronde sous le héros (reste au sol pendant le saut)
@@ -885,6 +737,7 @@ function attirer(piece, dt) {
 function casserBouclier() {
   bonus.bouclier = false;
   bonus.repit = REPIT_APRES_CHOC;
+  joueur.choc = 1; // il titube sans ralentir
   partie.secousse = 0.35;
   sons.bouclierCasse();
   for (let i = 0; i < 16; i++) {
@@ -1085,7 +938,7 @@ function afficherHud() {
 function reinitialiser() {
   faireLePoint();
   viderPiste();
-  Object.assign(joueur, { couloir: 0, x: 0, y: 0, vy: 0, auSol: true });
+  Object.assign(joueur, { couloir: 0, x: 0, y: 0, vy: 0, auSol: true, trebuche: 0, choc: 0, glisse: 0 });
   partie.vitesse = VITESSE_DEPART;
   partie.distance = 0;
   partie.pieces = 0;
@@ -1094,7 +947,6 @@ function reinitialiser() {
   partie.dashRecharge = 0;
   partie.boost = 0;
   annulerBonus();
-  heros.userData.corps.rotation.x = 0;
   if (!tutorielAFaire()) preparerRangees();
   afficherHud();
 }
@@ -1153,6 +1005,7 @@ function demarrerRivaux() {
   ui.fin.hidden = true;
   ui.hud.hidden = true;
   course.lancer();
+  vue.menu = Math.min(vue.menu, 0.5);
   horloge.getDelta();
 }
 
@@ -1484,39 +1337,15 @@ function deplacerCoureur(p, dt) {
   return true;
 }
 
-function animerCoureur(modele, p, dt, vitesse, attente) {
-  const { corps, brasG, brasD, jambeG, jambeD, pan } = modele.userData;
-  // Les foulées accélèrent avec la vitesse
-  p.tempsCourse += dt * 13 * (attente ? 1 : Math.sqrt(vitesse / VITESSE_DEPART));
-  const t = p.tempsCourse;
-
-  if (attente) {
-    // Pose d'attente : respiration tranquille
-    const souffle = Math.sin(t * 0.19);
-    jambeG.rotation.x = jambeD.rotation.x = 0;
-    brasG.rotation.x = brasD.rotation.x = 0.1 + souffle * 0.05;
-    corps.position.y = souffle * 0.03;
-  } else if (p.auSol) {
-    const balance = Math.sin(t) * 0.9;
-    jambeG.rotation.x = balance;
-    jambeD.rotation.x = -balance;
-    brasG.rotation.x = -balance;
-    brasD.rotation.x = balance;
-    corps.position.y = Math.abs(Math.cos(t)) * 0.12;
-  } else {
-    // Pose de saut : jambes repliées, bras en l'air
-    const k = 1 - Math.exp(-13.4 * dt); // même allure quel que soit le nombre d'images/s
-    jambeG.rotation.x = THREE.MathUtils.lerp(jambeG.rotation.x, -0.9, k);
-    jambeD.rotation.x = THREE.MathUtils.lerp(jambeD.rotation.x, 0.4, k);
-    brasG.rotation.x = THREE.MathUtils.lerp(brasG.rotation.x, -2.6, k);
-    brasD.rotation.x = THREE.MathUtils.lerp(brasD.rotation.x, -2.6, k);
-    corps.position.y = 0;
-  }
-  // Inclinaison dans les virages + légère penche en avant
-  corps.rotation.z = THREE.MathUtils.clamp(-p.ecart * 0.25, -0.4, 0.4);
-  corps.rotation.y = THREE.MathUtils.clamp(-p.ecart * 0.3, -0.5, 0.5);
-  corps.rotation.x = attente ? 0 : -0.12;
-  pan.rotation.y = Math.sin(t * 0.7) * 0.3;
+// Poussière soulevée par le pied qui glisse, du côté opposé au mouvement
+let minuteurGlissade = 0;
+function gerbeGlissade(dt) {
+  minuteurGlissade -= dt;
+  if (minuteurGlissade > 0) return;
+  minuteurGlissade = 0.03;
+  const sens = joueur.sensGlisse;
+  emettre(geoPoussiere, Math.random() < 0.6 ? 0xfff1e0 : 0xffffff, joueur.x - sens * 0.7, 0.12, hasard(-0.2, 0.3),
+    -sens * hasard(1.5, 4), hasard(0.8, 2.2), hasard(0, 1.5), hasard(0.25, 0.4), hasard(0.4, 0.8), 1.2, 3, true);
 }
 
 // Ombre au sol : rétrécit quand on monte
@@ -1526,28 +1355,32 @@ function ajusterOmbre(ombre, hauteur) {
   ombre.material.opacity = 0.25 * s;
 }
 
-function mettreAJourJoueur(dt, vitesse = vitesseEffective(), attente = partie.etat === 'accueil') {
+function mettreAJourJoueur(dt, vitesse = vitesseEffective(), pose = partie.etat === 'accueil' ? 'attente' : 'course') {
   if (deplacerCoureur(joueur, dt)) {
     poussiereAtterrissage();
     sons.atterrissage();
   }
-  animerCoureur(heros, joueur, dt, vitesse, attente);
+  if (joueur.choc > 0) joueur.trebuche = joueur.choc = Math.max(0, joueur.choc - dt / 0.7);
+  animerCoureur(heros, joueur, dt, vitesse, poseMenu(pose), partie.boost);
+  if (joueur.glisse > 0.5) gerbeGlissade(dt);
   heros.position.set(joueur.x, joueur.y, 0);
   // Dans le menu, il regarde le joueur et lui fait signe de temps en temps
   heros.rotation.y = vue.menu * (Math.PI - 0.25 * vue.cote);
-  const signe = vue.menu * THREE.MathUtils.smoothstep(Math.sin(joueur.tempsCourse * 0.1), 0.2, 0.5);
-  const { brasD } = heros.userData;
-  brasD.rotation.z = signe * (2.5 + 0.3 * Math.sin(joueur.tempsCourse * 0.8));
   ombreSol.position.x = joueur.x;
   ajusterOmbre(ombreSol, joueur.y);
 }
 
 // x, y : position en jeu ; menu : 0 en jeu → 1 dans le menu (lissé) ; cote : 1 si le héros est
 // à droite du menu (écran large), 0 s'il est au-dessus (téléphone tenu droit)
-const vue = { x: 0, y: 4.2, menu: 1, cote: 1 };
+const vue = { x: 0, y: 4.2, menu: 0.01, cote: 1 };
 const cibleVue = new THREE.Vector3();
 const cibleMenu = new THREE.Vector3();
 const positionMenu = new THREE.Vector3();
+const tampon = new THREE.Vector3();
+
+function poseMenu(pose) {
+  return pose === 'attente' && partie.etat === 'accueil' && Math.sin(joueur.tempsCourse * 0.07) > 0.35 ? 'salut' : pose;
+}
 
 function mettreAJourCamera(dt) {
   // La caméra suit doucement le héros sur le côté et un peu en hauteur
@@ -1565,16 +1398,28 @@ function mettreAJourCamera(dt) {
   camera.position.set(vue.x, vue.y, 7.5);
   cibleVue.set(joueur.x * 0.4, 1.2 + joueur.y * 0.2, -6);
 
-  // Menu : plus près du héros, décalé pour laisser la place aux boutons
-  vue.menu += (Number(partie.etat === 'accueil') - vue.menu) * (1 - Math.exp(-5 * dt));
+  // Menu et podium : vue rapprochée, décalée pour laisser la place aux boutons
+  const podium = partie.etat === 'rivaux' && course.auPodium();
+  const rapproche = partie.etat === 'accueil' || podium;
+  if (rapproche) {
+    const distance = podium ? (vue.cote ? 8.5 : 12.5) : vue.cote ? 5 : 7;
+    const demiHauteur = Math.tan(THREE.MathUtils.degToRad(fovBase / 2)) * distance;
+    const milieu = podium ? 1.9 : 1.5;
+    // Menu : boutons à gauche ; podium : panneau à droite. En hauteur : toujours en bas.
+    const x = vue.cote ? (podium ? 0.4 : -0.42) * demiHauteur * camera.aspect : podium ? 0.75 : 0;
+    const y = vue.cote ? milieu : milieu - (podium ? 0.3 : 0.16) * demiHauteur;
+    const z = podium ? course.Z_PODIUM : 0;
+    // Arrivée en fondu : on vise tout de suite le bon endroit, sinon on glisse de l'un à l'autre
+    const vers = vue.menu < 0.02 ? 1 : 1 - Math.exp(-6 * dt);
+    // Jamais sous le sol : téléphone tenu droit, on regarde plutôt vers le bas
+    positionMenu.lerp(tampon.set(x, Math.max(y + 0.5, podium ? 2.6 : 1.2), z + distance), vers);
+    cibleMenu.lerp(tampon.set(x, y, z), vers);
+  }
+  vue.menu += (Number(rapproche) - vue.menu) * (1 - Math.exp(-5 * dt));
   if (vue.menu < 0.001) vue.menu = 0;
   if (vue.menu > 0) {
-    const distance = vue.cote ? 5 : 7;
-    const demiHauteur = Math.tan(THREE.MathUtils.degToRad(fovBase / 2)) * distance;
-    const x = vue.cote ? -0.42 * demiHauteur * camera.aspect : 0;
-    const y = vue.cote ? 1.5 : 1.45 - 0.16 * demiHauteur;
-    camera.position.lerp(positionMenu.set(x, y + 0.5, distance), vue.menu);
-    cibleVue.lerp(cibleMenu.set(x, y, 0), vue.menu);
+    camera.position.lerp(positionMenu, vue.menu);
+    cibleVue.lerp(cibleMenu, vue.menu);
   }
   camera.lookAt(cibleVue);
 
@@ -1601,12 +1446,14 @@ function mesurerImages(dt) {
     ips.temps = 0;
   }
 }
+let fige = false; // __jeu.figer(true) : le temps n'avance plus que par __jeu.avancer(secondes)
 function boucle() {
   const dt = Math.min(horloge.getDelta(), 1 / 20); // évite les grands sauts si l'onglet était en pause
-  if (enPause) {
-    rendu.render(scene, camera);
-    return;
-  }
+  if (enPause || fige) rendu.render(scene, camera);
+  else avancer(dt);
+}
+
+function avancer(dt) {
 
   let dz = 0;
   let vitesseVue = 0;
@@ -1629,9 +1476,8 @@ function boucle() {
     dz = vitesseVue * dt;
     avancerPiste(dz);
   } else {
-    // Game over : le monde est figé, le héros bascule en arrière, les pièces tournent encore
-    const { corps } = heros.userData;
-    corps.rotation.x += (0.5 - corps.rotation.x) * (1 - Math.exp(-10 * dt));
+    // Game over : le monde est figé, le héros tombe à la renverse, les pièces tournent encore
+    mettreAJourJoueur(dt, 0, 'chute');
     for (const obj of objets) if (obj.userData.aRamasser) obj.rotation.y += dt * 5;
   }
 
@@ -1760,4 +1606,5 @@ afficherMenu();
 window.__jeuDemarre = true;
 document.getElementById('erreur').hidden = true;
 // Accès pratique pour le débogage / les tests dans la console
-window.__jeu = { auto, mettreEnPause, get enPause() { return enPause; }, rendu, reglages, soleil, joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel, course: course.debogage, missions: debogageMissions };
+window.__jeu = {
+  avancer, figer: (oui) => { fige = oui; }, auto, mettreEnPause, get enPause() { return enPause; }, rendu, reglages, soleil, joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel, course: course.debogage, missions: debogageMissions };

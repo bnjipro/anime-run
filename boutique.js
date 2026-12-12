@@ -167,7 +167,7 @@ function creerApercu() {
   const modele = heros.creer();
   modele.rotation.y = Math.PI - 0.5; // le héros regarde vers -z : on le montre d'abord de face
   scene.add(modele);
-  apercu = { rendu, scene, camera, modele, avant: 0 };
+  apercu = { rendu, scene, camera, modele, avant: 0, etat: { tempsCourse: 0, auSol: true } };
 }
 
 function animerApercu(maintenant) {
@@ -175,6 +175,7 @@ function animerApercu(maintenant) {
   const dt = Math.min((maintenant - apercu.avant) / 1000, 0.05);
   apercu.avant = maintenant;
   modele.rotation.y += dt * VITESSE_APERCU;
+  heros.animer(modele, apercu.etat, dt, 16); // il court sur place
 
   const l = ui.apercu.clientWidth;
   const h = ui.apercu.clientHeight;

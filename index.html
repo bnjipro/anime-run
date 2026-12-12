@@ -24,6 +24,7 @@
        Un nouveau fichier .js est à ajouter ici (ce n'est qu'une accélération). -->
   <link rel="modulepreload" fetchpriority="low" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js">
   <link rel="modulepreload" fetchpriority="low" href="jeu.js">
+  <link rel="modulepreload" fetchpriority="low" href="heros.js">
   <link rel="modulepreload" fetchpriority="low" href="classement.js">
   <link rel="modulepreload" fetchpriority="low" href="boutique.js">
   <link rel="modulepreload" fetchpriority="low" href="son.js">
@@ -60,8 +61,7 @@
   <div id="ecranArrivee" class="ecran" hidden>
     <div class="panneau">
       <h1 id="titreArrivee">Arrivée</h1>
-      <div id="podium"></div>
-      <p id="quatrieme"></p>
+      <ol id="classementCourse"></ol>
       <p id="gainCourse"><span class="icone-piece"></span><span>+<b id="piecesCourse">0</b> pour la tirelire</span></p>
       <div class="boutons">
         <button id="revanche" class="bouton" type="button">Revanche !</button>
