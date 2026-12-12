@@ -9,7 +9,7 @@
 // ---------------------------------------------------------------------------
 // Ces valeurs sont publiques par nature : ce sont les règles qui protègent les données.
 const firebaseConfig = {
-  apiKey: 'COLLE_TA_CLE_ICI', // console Firebase → Paramètres du projet → Général → Vos applications
+  apiKey: 'AIzaSyA-JWPz5eFZZoC2-vRiModAwkLVgED93XI',
   authDomain: 'anime-run-d81fa.firebaseapp.com',
   projectId: 'anime-run-d81fa',
   storageBucket: 'anime-run-d81fa.firebasestorage.app',
