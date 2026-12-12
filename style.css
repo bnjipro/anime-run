@@ -747,6 +747,55 @@ dialog.panneau h2 {
   white-space: nowrap;
 }
 
+/* --- Cartes à choisir (difficulté, piste…) --- */
+.legende {
+  align-self: flex-start;
+  opacity: 0.75;
+}
+
+.cartes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.carte {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 6px;
+  border: 3px solid #1b1b2f;
+  border-radius: 14px;
+  background: #fff;
+  color: #1b1b2f;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+
+.carte b {
+  font-size: 22px;
+}
+
+.carte small {
+  font-size: 14px;
+}
+
+.carte[aria-pressed="true"] {
+  background: #ffe14f;
+  box-shadow: 3px 3px 0 #1b1b2f;
+  transform: translate(-1px, -2px);
+}
+
+.bouton.principal {
+  background: #ff4f8b;
+  color: #fff;
+  font-size: 24px;
+}
+
 /* --- Mode Course --- */
 #boutonCourse,
 #revanche {

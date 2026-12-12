@@ -1,8 +1,8 @@
 // Anime Run — étape 4 : maillot de bain + sons et musique (voir son.js).
 import * as THREE from 'three';
 import { preparer as preparerSon, activer as activerSon, basculerMuet, estMuet, sons, musique } from './son.js';
-import { preparerEnvoi, classementOuvert } from './classement.js';
-import { couleursEquipees, remplirTirelire, boutiqueOuverte, installerBoutique } from './boutique.js';
+import { preparerEnvoi } from './classement.js';
+import { couleursEquipees, remplirTirelire, installerBoutique } from './boutique.js';
 import * as course from './course.js';
 
 // ---------------------------------------------------------------------------
@@ -1361,8 +1361,8 @@ function sauter() {
 
 window.addEventListener('keydown', (e) => {
   activerSon(); // le navigateur n'autorise le son qu'après un geste du joueur
-  // Saisie du pseudo, classement ou boutique ouverts, ou bouton choisi au clavier : ce n'est pas pour le jeu
-  if (classementOuvert() || boutiqueOuverte() || e.target.closest?.('input')) return;
+  // Saisie du pseudo, panneau ouvert (classement, boutique…) ou bouton choisi au clavier : ce n'est pas pour le jeu
+  if (document.querySelector('dialog[open]') || e.target.closest?.('input')) return;
   if (e.target.closest?.('button') && ['Enter', 'NumpadEnter', 'Space'].includes(e.code)) return;
   if (partie.etat === 'rivaux' && course.touche(e)) {
     e.preventDefault();

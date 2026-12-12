@@ -3,6 +3,7 @@
 // Les looks ne changent que les couleurs du héros : aucun effet sur les règles du jeu.
 // Tout est gardé dans le navigateur (tirelire, looks achetés, look équipé).
 import * as THREE from 'three';
+import { lire, ecrire } from './stockage.js';
 
 // ---------------------------------------------------------------------------
 // Réglages
@@ -52,29 +53,8 @@ const CLE_ACHETES = 'animeRun.looksAchetes';
 const CLE_EQUIPE = 'animeRun.lookEquipe';
 
 // ---------------------------------------------------------------------------
-// Stockage : relu à chaque fois (le jeu peut être ouvert dans deux onglets). Si le
-// navigateur le refuse, « memoire » prend le relais jusqu'à la fermeture de la page.
+// Tirelire et looks achetés
 // ---------------------------------------------------------------------------
-const memoire = {};
-
-function lire(cle) {
-  if (cle in memoire) return memoire[cle];
-  try {
-    return localStorage.getItem(cle) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function ecrire(cle, valeur) {
-  try {
-    localStorage.setItem(cle, valeur);
-    delete memoire[cle];
-  } catch {
-    memoire[cle] = String(valeur);
-  }
-}
-
 function tirelire() {
   const n = Math.floor(Number(lire(CLE_TIRELIRE)));
   return Number.isFinite(n) && n > 0 ? n : 0;
@@ -110,10 +90,6 @@ const ui = {
 
 let choisi = lookEquipe(); // look montré dans l'aperçu
 let heros = null;          // { creer, colorer, equiper } fournis par jeu.js
-
-export function boutiqueOuverte() {
-  return ui.boutique.open;
-}
 
 function afficherTirelire() {
   for (const solde of ui.soldes) solde.textContent = tirelire();

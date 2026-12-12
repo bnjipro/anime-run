@@ -3,6 +3,7 @@
 // Le SDK est chargé depuis le CDN de Google à la première utilisation seulement : sans
 // internet, le jeu démarre et se joue normalement, et le classement affiche un message.
 // Les règles de sécurité de la base sont dans firestore.rules (à coller dans la console).
+import { lire, ecrire } from './stockage.js';
 
 // ---------------------------------------------------------------------------
 // Réglages
@@ -27,25 +28,6 @@ const SCORE_MAX = 100000;
 const CLE_PSEUDO = 'animeRun.pseudo';
 const CLE_MES_SCORES = 'animeRun.mesScores'; // identifiants des scores envoyés d'ici
 const NB_MES_SCORES = 50;
-
-// ---------------------------------------------------------------------------
-// Stockage dans le navigateur
-// ---------------------------------------------------------------------------
-function lire(cle) {
-  try {
-    return localStorage.getItem(cle) ?? '';
-  } catch {
-    return ''; // stockage indisponible
-  }
-}
-
-function ecrire(cle, valeur) {
-  try {
-    localStorage.setItem(cle, valeur);
-  } catch {
-    /* tant pis */
-  }
-}
 
 const mesScores = new Set(lire(CLE_MES_SCORES).split(',').filter(Boolean));
 
@@ -181,10 +163,6 @@ ui.formulaire.addEventListener('submit', async (e) => {
 // ---------------------------------------------------------------------------
 // Panneau du classement
 // ---------------------------------------------------------------------------
-export function classementOuvert() {
-  return ui.classement.open;
-}
-
 // textContent partout : les pseudos sont écrits par des inconnus
 function creerLigne({ id, pseudo, score, pieces }, rang) {
   const ligne = document.createElement('li');

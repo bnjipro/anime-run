@@ -6,22 +6,32 @@
 // donc un élément placé en d apparaît en z = joueur.d - d.
 import * as THREE from 'three';
 import { remplirTirelire } from './boutique.js';
+import { lire, ecrire } from './stockage.js';
 
 // ---------------------------------------------------------------------------
 // Réglages
 // ---------------------------------------------------------------------------
-const DIFFICULTE = 'normal';        // 'facile', 'normal' ou 'difficile'
 const LONGUEUR_COURSE = 2000;       // mètres
 const ECART_BOITES = 170;           // mètres entre deux rangées de boîtes (plus petit = plus d'objets)
 
 // vitesse : par rapport à la mienne ; erreur : chance de rater une rangée d'obstacles ;
 // elastique : un rival loin devant ralentit, loin derrière il accélère (0.06 = 6 % au plus) ;
-// attenteObjet : secondes avant de se servir d'un objet
+// attenteObjet : secondes avant de se servir d'un objet ; pieces : gain du 1er, 2e, 3e, 4e
 const NIVEAUX = {
-  facile: { vitesse: 0.95, erreur: 0.24, elastique: 0.05, attenteObjet: [4, 9] },
-  normal: { vitesse: 0.99, erreur: 0.14, elastique: 0.06, attenteObjet: [2, 6] },
-  difficile: { vitesse: 1.03, erreur: 0.06, elastique: 0.06, attenteObjet: [1, 3] },
+  facile: {
+    nom: 'Facile', detail: 'Pour découvrir',
+    vitesse: 0.98, erreur: 0.2, elastique: 0.05, attenteObjet: [4, 9], pieces: [30, 20, 12, 8],
+  },
+  normal: {
+    nom: 'Normal', detail: 'Rivaux à ta hauteur',
+    vitesse: 1.005, erreur: 0.12, elastique: 0.055, attenteObjet: [2, 6], pieces: [50, 30, 20, 10],
+  },
+  difficile: {
+    nom: 'Difficile', detail: 'Ils ne font pas de cadeau',
+    vitesse: 1.035, erreur: 0.06, elastique: 0.06, attenteObjet: [1, 4], pieces: [90, 50, 30, 15],
+  },
 };
+const CLE_DIFFICULTE = 'animeRun.difficulte';
 
 const VITESSE_COURSE = 22;          // mètres par seconde (2000 m ≈ 1 min 35)
 const ECART_RANGEES = [0.8, 1.35];  // temps entre deux rangées d'obstacles, en secondes
@@ -41,8 +51,6 @@ const DUREE_BOMBE = 2.5;
 const PORTEE_TORNADE = 50;          // mètres, devant ou derrière
 const REAPPARITION_BOITE = 1;       // secondes : le suivant peut aussi se servir
 
-const PIECES_GAGNEES = [50, 30, 20, 10]; // 1er, 2e, 3e, 4e
-
 const OBJETS = {
   petales: { icone: '🌸', nom: 'Bombe de pétales' },
   encre: { icone: '🦑', nom: "Nuage d'encre" },
@@ -57,24 +65,25 @@ const CHANCES_OBJETS = [
   { petales: 10, tornade: 5, encre: 35, turbo: 50 },
 ];
 
-// « depart » : couloir et avance sur la grille
+// « depart » : couloir et avance sur la grille ; « talent » : vitesse en plus ou en moins, pour
+// que les trois rivaux ne courent pas en paquet
 const RIVAUX = [
   {
-    nom: 'Nalou', teinte: '#2f8bff', depart: [-1, 2.5],
+    nom: 'Nalou', teinte: '#2f8bff', depart: [-1, 2.5], talent: 0,
     couleurs: {
       cheveux: 0x2f8bff, haut: 0xffffff, bande: 0x2f8bff, short: 0x1c3f94, pois: 0x9fe0ff,
       echarpe: 0x18d0d8, tongs: 0xffffff, elastique: 0x1c3f94, verres: 0x9fe0ff,
     },
   },
   {
-    nom: 'Tiloé', teinte: '#35c46a', depart: [1, 2.5],
+    nom: 'Tiloé', teinte: '#35c46a', depart: [1, 2.5], talent: -0.015,
     couleurs: {
       cheveux: 0x35c46a, haut: 0x8a4b2a, bande: 0xfff3c4, short: 0xfff3c4, pois: 0x35c46a,
       echarpe: 0xffe14f, tongs: 0x8a4b2a, elastique: 0xffe14f, verres: 0xfff3c4,
     },
   },
   {
-    nom: 'Zirka', teinte: '#a14bff', depart: [0, 6],
+    nom: 'Zirka', teinte: '#a14bff', depart: [0, 6], talent: 0.015,
     couleurs: {
       cheveux: 0xa14bff, haut: 0x2b2b3d, bande: 0xff6fd0, short: 0xff6fd0, pois: 0x2b2b3d,
       echarpe: 0xffffff, tongs: 0xa14bff, elastique: 0xff6fd0, verres: 0xe0b8ff,
@@ -90,12 +99,13 @@ const VISIBLE_DERRIERE = 8;
 const hasard = (a, b) => a + Math.random() * (b - a);
 const auHasard = (liste) => liste[Math.floor(Math.random() * liste.length)];
 const borner = THREE.MathUtils.clamp;
-const niveau = NIVEAUX[DIFFICULTE];
 
 // ---------------------------------------------------------------------------
 // État
 // ---------------------------------------------------------------------------
 let o = null;                       // outils prêtés par jeu.js
+let difficulte = Object.hasOwn(NIVEAUX, lire(CLE_DIFFICULTE)) ? lire(CLE_DIFFICULTE) : 'normal';
+let niveau = NIVEAUX[difficulte];
 let monde = null;                   // objets 3D, créés à la première course
 let phase = 'arret';                // 'arret' | 'decompte' | 'course' | 'arrivee' | 'resultats'
 let temps = 0;                      // secondes depuis le départ (négatif pendant le décompte)
@@ -108,6 +118,7 @@ let bombes = [];
 const ui = Object.fromEntries([
   'hudCourse', 'placeCourse', 'rail', 'infoCourse', 'boutonObjet', 'iconeObjet', 'decompte', 'encre',
   'ecranArrivee', 'titreArrivee', 'podium', 'quatrieme', 'piecesCourse', 'revanche', 'accueilCourse', 'boutonCourse',
+  'ecranPreparation', 'choixDifficulte', 'lancerCourse', 'fermerPreparation', 'autreCourse',
 ].map((id) => [id, document.getElementById(id)]));
 
 function creerCoureur(nom, teinte, modele, p, d, rival) {
@@ -616,7 +627,7 @@ function vitesseVisee(c) {
   }
   let v = VITESSE_COURSE;
   if (c.rival) {
-    v *= niveau.vitesse * (1 + niveau.elastique * borner((moi.d - c.d) / 60, -1, 1));
+    v *= (niveau.vitesse + c.talent) * (1 + niveau.elastique * borner((moi.d - c.d) / 60, -1, 1));
     if (c.encre > 0) v *= VITESSE_ENCRE;
   }
   if (c.turbo > 0) v *= VITESSE_TURBO;
@@ -707,6 +718,7 @@ export function lancer() {
     const p = { couloir, x: couloir * o.LARGEUR_COULOIR, y: 0, vy: 0, auSol: true, ecart: 0, tempsCourse: hasard(0, 9) };
     const c = creerCoureur(r.nom, r.teinte, monde.rivaux[i].modele, p, d, true);
     c.trois = monde.rivaux[i];
+    c.talent = r.talent;
     return c;
   })];
   phase = 'decompte';
@@ -747,7 +759,7 @@ function franchirLigne() {
   o.musique.arreter();
   o.sons.arrivee();
   const place = classement().indexOf(moi); // ne peut plus changer
-  remplirTirelire(PIECES_GAGNEES[place]);
+  remplirTirelire(niveau.pieces[place]);
   informer(`Arrivée : ${NOM_PLACE[place]} !`, false, 9);
   for (let i = 0; i < 4; i++) eclat([0xff4f8b, 0xffe14f, 0x3ee8ff, 0x35c46a], hasard(-3, 3), hasard(2, 4), hasard(-9, -4), 16, 8);
 }
@@ -868,9 +880,57 @@ function afficherResultats() {
   }));
   ui.quatrieme.textContent = `4e : ${ordre[3].nom}`;
   ui.quatrieme.classList.toggle('moi', place === 3);
-  ui.piecesCourse.textContent = PIECES_GAGNEES[place];
+  ui.piecesCourse.textContent = niveau.pieces[place];
   ui.hudCourse.hidden = true;
   ui.ecranArrivee.hidden = false;
+}
+
+// ---------------------------------------------------------------------------
+// Écran de préparation : choix de la difficulté
+// ---------------------------------------------------------------------------
+function choisirDifficulte(nom) {
+  difficulte = nom;
+  niveau = NIVEAUX[nom];
+  ecrire(CLE_DIFFICULTE, nom);
+  for (const bouton of ui.choixDifficulte.children) {
+    bouton.setAttribute('aria-pressed', String(bouton.dataset.choix === nom));
+  }
+}
+
+function creerCarte(choix, titre, details) {
+  const bouton = document.createElement('button');
+  bouton.type = 'button';
+  bouton.className = 'carte';
+  bouton.dataset.choix = choix;
+  const nom = document.createElement('b');
+  nom.textContent = titre;
+  bouton.append(nom, ...details.map((texte) => {
+    const ligne = document.createElement('small');
+    ligne.textContent = texte;
+    return ligne;
+  }));
+  return bouton;
+}
+
+function installerPreparation() {
+  for (const [cle, { nom, detail, pieces }] of Object.entries(NIVEAUX)) {
+    const bouton = creerCarte(cle, nom, [detail, `1er : +${pieces[0]} pièces`]);
+    bouton.addEventListener('click', () => choisirDifficulte(cle));
+    ui.choixDifficulte.append(bouton);
+  }
+  choisirDifficulte(difficulte);
+  ui.lancerCourse.addEventListener('click', () => {
+    ui.ecranPreparation.close();
+    o.demarrer();
+  });
+  ui.fermerPreparation.addEventListener('click', () => ui.ecranPreparation.close());
+  ui.ecranPreparation.addEventListener('close', () => document.activeElement?.blur());
+}
+
+function preparer() {
+  if (ui.ecranPreparation.open) return;
+  ui.ecranPreparation.showModal();
+  ui.lancerCourse.focus(); // Entrée lance la course
 }
 
 // ---------------------------------------------------------------------------
@@ -898,12 +958,14 @@ export function touche(e) {
 export function installer(outils) {
   o = outils;
   creerPoints();
+  installerPreparation();
   const surClic = (bouton, action) => bouton.addEventListener('click', () => {
     bouton.blur(); // pour qu'Espace ne « reclique » pas dessus
     action();
   });
-  surClic(ui.boutonCourse, o.demarrer);
+  surClic(ui.boutonCourse, preparer);
   surClic(ui.revanche, o.demarrer);
+  surClic(ui.autreCourse, preparer);
   surClic(ui.accueilCourse, quitter);
   // « pointerdown » et non « click » : immédiat, et marche avec un autre doigt déjà posé
   ui.boutonObjet.addEventListener('pointerdown', utiliserMonObjet);
@@ -917,5 +979,7 @@ export const debogage = {
   get coureurs() { return coureurs; },
   get elements() { return elements; },
   get bombes() { return bombes; },
-  classement, tirerObjet, utiliserObjet, obstacleDevant, mettreAJour, LONGUEUR_COURSE,
+  classement, tirerObjet, utiliserObjet, obstacleDevant, mettreAJour, LONGUEUR_COURSE, NIVEAUX,
+  regler: choisirDifficulte,
+  lancerDirect: () => o.demarrer(),
 };
