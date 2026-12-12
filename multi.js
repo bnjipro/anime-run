@@ -1,11 +1,12 @@
-// Anime Run — course en ligne : salons de 2 à 4 joueurs (Firebase Firestore).
+// Anime Run — course en ligne : salons de 2 à 4 joueurs (Firebase Realtime Database).
 //
 // Ce fichier s'occupe du réseau (connexion, salon, horloge commune, envois) et de l'écran
 // « En ligne ». La course elle-même est dans course.js, qui reçoit nos « liens » (voir demarrer).
-//   salons/{CODE}                 piste, graine, état ; écrit par le créateur seulement
-//   salons/{CODE}/joueurs/{0..3}  une fiche par joueur, réécrite plusieurs fois par seconde
-//   salons/{CODE}/evenements      objets lancés
-// Les limites de tout ce qui est écrit sont vérifiées par firestore.rules : modifier les deux.
+//   salons/{CODE}/infos                    piste, graine, état ; écrit par le créateur seulement
+//   salons/{CODE}/joueurs/{0..3}           une fiche par joueur, réécrite plusieurs fois par seconde
+//   salons/{CODE}/evenements/{manche}/{id} objets lancés
+// Les limites de tout ce qui est écrit sont vérifiées par database.rules.json : modifier les deux.
+// Cette base ne garde ni null ni liste vide : une clé absente veut dire « rien » (voir lireFiche).
 import { firebaseConfig, SDK, PSEUDO_MIN, PSEUDO_MAX, CLE_PSEUDO, avecDelai } from './classement.js';
 import { lookEquipe, lookParId, creerPastille } from './boutique.js';
 import * as course from './course.js';
@@ -14,9 +15,11 @@ import { lire, ecrire } from './stockage.js';
 // ---------------------------------------------------------------------------
 // Réglages
 // ---------------------------------------------------------------------------
-// Quota gratuit de Firestore : 20 000 écritures et 50 000 lectures par jour. À 4 envois par seconde,
-// une course coûte environ 380 écritures par joueur, et chacune est lue par tous les autres.
-const ENVOIS_PAR_SECONDE = 4;       // 2 : deux fois plus de courses par jour, mais moins précis
+// Adresse de la base, affichée en haut de la page Realtime Database dans la console Firebase
+const ADRESSE_BASE = 'https://anime-run-d81fa-default-rtdb.europe-west1.firebasedatabase.app';
+// Offre gratuite : 10 Go reçus par mois et 100 joueurs connectés en même temps. Ici on paie le poids
+// des messages, pas leur nombre.
+const ENVOIS_PAR_SECONDE = 6;
 const JOUEURS_MAX = 4;              // 2 à 4 ; les places vides vont aux rivaux ordi
 const JOUEURS_MIN = 2;              // pour pouvoir lancer la course
 
@@ -27,7 +30,7 @@ const BATTEMENT = 10;               // secondes entre deux signes de vie dans la
 const ABSENCE = 25;                 // secondes sans signe de vie : affiché comme absent
 const DUREE_PLACE = 180;            // secondes avant qu'un autre puisse prendre la place d'un absent
 const DUREE_SALON = 3600;           // secondes : au-delà, n'importe qui peut supprimer un vieux salon
-const VIEUX_SALONS = 3;             // salons périmés supprimés à chaque ouverture de l'écran
+const CLE_SALONS = 'animeRun.mesSalons'; // codes des salons créés ici et pas encore supprimés
 const LETTRES = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // sans I ni O, trop proches de 1 et 0
 
 // ---------------------------------------------------------------------------
@@ -36,28 +39,28 @@ const LETTRES = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // sans I ni O, trop proches de 1 et
 // ?emulateur : base de test sur cet ordinateur (seulement en local)
 const emulateur = location.hostname === 'localhost' && new URLSearchParams(location.search).has('emulateur');
 let connexion = null;
-let f = null;                       // { base, uid, ...fonctions de Firestore }
+let f = null;                       // { base, uid, ...fonctions de la base }
 
-// SDK complet (classement.js se contente de la version « lite ») : il écoute en direct. Application
-// séparée, pour ne rien changer au classement. La connexion anonyme est invisible pour le joueur :
-// elle lui donne un identifiant que les règles peuvent vérifier. « Session » : un par onglet.
+// Le classement reste sur Firestore, avec sa propre application : rien ne change pour lui. La
+// connexion anonyme est invisible pour le joueur : elle lui donne un identifiant que les règles
+// peuvent vérifier. « Session » : un par onglet.
 function connecter() {
   connexion ??= Promise.all([
     import(`${SDK}/firebase-app.js`),
     import(`${SDK}/firebase-auth.js`),
-    import(`${SDK}/firebase-firestore.js`),
-  ]).then(async ([{ initializeApp, getApps }, auth, firestore]) => {
+    import(`${SDK}/firebase-database.js`),
+  ]).then(async ([{ initializeApp, getApps }, auth, database]) => {
     let app = getApps().find((a) => a.name === 'salons');
     if (!app) {
       app = initializeApp(firebaseConfig, 'salons');
       const compte = auth.initializeAuth(app, { persistence: auth.browserSessionPersistence });
       if (emulateur) {
         auth.connectAuthEmulator(compte, 'http://127.0.0.1:9099', { disableWarnings: true });
-        firestore.connectFirestoreEmulator(firestore.getFirestore(app), '127.0.0.1', 8080);
+        database.connectDatabaseEmulator(database.getDatabase(app, ADRESSE_BASE), '127.0.0.1', 9000);
       }
     }
     const { user } = await auth.signInAnonymously(auth.getAuth(app));
-    f = { ...firestore, base: firestore.getFirestore(app), uid: user.uid };
+    f = { ...database, base: database.getDatabase(app, ADRESSE_BASE), uid: user.uid };
   }).catch((erreur) => {
     connexion = null; // on pourra réessayer
     throw erreur;
@@ -65,9 +68,20 @@ function connecter() {
   return connexion;
 }
 
-const refSalon = (code) => f.doc(f.base, 'salons', code);
-const refJoueur = (code, place) => f.doc(f.base, 'salons', code, 'joueurs', String(place));
-const refEvenements = (code) => f.collection(f.base, 'salons', code, 'evenements');
+const refSalon = (code) => f.ref(f.base, `salons/${code}`);
+const refInfos = (code) => f.ref(f.base, `salons/${code}/infos`);
+const refJoueur = (code, place) => f.ref(f.base, `salons/${code}/joueurs/${place}`);
+const refEvenements = (code) => f.ref(f.base, `salons/${code}/evenements`);
+
+const refuse = (erreur) => /permission.denied/i.test(`${erreur.code} ${erreur.message}`);
+
+// Remet ce que la base n'a pas gardé : course.js attend toujours les mêmes clés
+const lireCoureur = (c) => ({ ...c, a: c.a ?? null });
+const lireFiche = (fiche) => ({
+  ...fiche,
+  etat: fiche.etat ? lireCoureur(fiche.etat) : null,
+  robots: Object.values(fiche.robots ?? {}).map(lireCoureur),
+});
 
 // Erreur à montrer telle quelle au joueur
 class Refus extends Error {}
@@ -76,10 +90,9 @@ function messageErreur(erreur) {
   if (erreur instanceof Refus) return erreur.message;
   console.warn('En ligne :', erreur);
   if (!navigator.onLine) return "Pas d'internet. Réessaie plus tard !";
-  if (['auth/configuration-not-found', 'auth/operation-not-allowed', 'auth/admin-restricted-operation', 'permission-denied'].includes(erreur.code)) {
+  if (refuse(erreur) || ['auth/configuration-not-found', 'auth/operation-not-allowed', 'auth/admin-restricted-operation'].includes(erreur.code)) {
     return "Le mode en ligne n'est pas encore activé.";
   }
-  if (erreur.code === 'resource-exhausted') return 'Trop de courses aujourd\'hui ! Reviens demain.';
   return 'Connexion impossible. Réessaie plus tard !';
 }
 
@@ -92,7 +105,7 @@ const maintenant = () => performance.now() / 1000;
 const suisCreateur = () => salon?.donnees?.createur === f.uid;
 
 const nouvelleFiche = (pseudo) => ({
-  uid: f.uid, pseudo, look: lookEquipe().id, vu: f.serverTimestamp(), manche: 0, pret: true, etat: null, robots: [],
+  uid: f.uid, pseudo, look: lookEquipe().id, vu: f.serverTimestamp(), manche: 0, pret: true,
 });
 
 // Pas de transaction : les règles refusent déjà d'écrire sur le salon ou la place d'un autre. Si
@@ -103,14 +116,16 @@ async function creer(pseudo) {
   for (let essai = 1; ; essai++) {
     const code = Array.from({ length: 4 }, () => LETTRES[Math.floor(Math.random() * LETTRES.length)]).join('');
     try {
-      await f.setDoc(refSalon(code), {
-        createur: f.uid, actif: f.serverTimestamp(), etat: 'attente', manche: 0, graine: 0, piste: course.pisteChoisie(), places: [],
+      await f.set(refInfos(code), {
+        createur: f.uid, actif: f.serverTimestamp(), etat: 'attente', manche: 0, graine: 0, piste: course.pisteChoisie(), places: '',
       });
     } catch (erreur) {
-      if (erreur.code !== 'permission-denied' || essai === ESSAIS) throw erreur;
-      continue; // code déjà pris
+      if (!refuse(erreur) || essai === ESSAIS) throw erreur;
+      await supprimerSiPerime(code).catch(() => {}); // code déjà pris, peut-être par un vieux salon
+      continue;
     }
-    await f.setDoc(refJoueur(code, 0), nouvelleFiche(pseudo)); // après : les règles vérifient que le salon existe
+    retenirSalon(code);
+    await f.set(refJoueur(code, 0), nouvelleFiche(pseudo)); // après : les règles vérifient que le salon existe
     return { code, place: 0 };
   }
 }
@@ -118,28 +133,27 @@ async function creer(pseudo) {
 async function rejoindre(code, pseudo) {
   for (let essai = 1; ; essai++) {
     const [s, joueurs] = await Promise.all([
-      f.getDocFromServer(refSalon(code)),
-      f.getDocsFromServer(f.collection(f.base, 'salons', code, 'joueurs')),
+      f.get(refInfos(code)),
+      f.get(f.ref(f.base, `salons/${code}/joueurs`)),
     ]);
     if (!s.exists()) throw new Refus(`Aucun salon « ${code} ». Vérifie le code !`);
-    if (s.data().etat !== 'attente') throw new Refus('La course est déjà partie. Réessaie à la fin !');
-    const fiches = Object.fromEntries(joueurs.docs.map((d) => [d.id, d.data()]));
-    const limite = Date.now() / 1000 - DUREE_PLACE;
+    if (s.val().etat !== 'attente') throw new Refus('La course est déjà partie. Réessaie à la fin !');
+    const fiches = joueurs.val() ?? {};
+    const limite = Date.now() - DUREE_PLACE * 1000;
     const places = Array.from({ length: JOUEURS_MAX }, (_, i) => i);
     const place = places.find((i) => fiches[i]?.uid === f.uid) // page rechargée : on retrouve sa place
-      ?? places.find((i) => !fiches[i] || fiches[i].vu.seconds < limite);
+      ?? places.find((i) => !fiches[i] || fiches[i].absent || fiches[i].vu < limite);
     if (place === undefined) throw new Refus('Ce salon est complet.');
     try {
-      await f.setDoc(refJoueur(code, place), nouvelleFiche(pseudo));
+      await f.set(refJoueur(code, place), nouvelleFiche(pseudo));
       return { code, place };
     } catch (erreur) {
-      if (erreur.code !== 'permission-denied' || essai === ESSAIS) throw erreur;
+      if (!refuse(erreur) || essai === ESSAIS) throw erreur;
     }
   }
 }
 
-// Entrée dans la salle d'attente : on écoute le salon et les fiches des autres. Pas la nôtre :
-// chaque changement serait compté comme une lecture.
+// Entrée dans la salle d'attente : on écoute le salon et les fiches des autres, pas la nôtre
 function entrer({ code, place }, pseudo) {
   const ici = {
     code, place, pseudo, look: lookEquipe(),
@@ -149,48 +163,69 @@ function entrer({ code, place }, pseudo) {
     partie: null,                   // course en cours ou podium : { depart, places, finie… }
     ferme: '',                      // pourquoi on ne pourra pas revenir dans la salle d'attente
     ecoutes: [], ecouteEvenements: null,
-    enVol: false, envoye: -Infinity, aEnvoyer: false, refus: 0,
+    enVol: false, envoye: -Infinity, confirme: -Infinity, aEnvoyer: false, refus: 0,
+    ecritures: 0,                   // changements du salon pas encore confirmés par le serveur
     ecartHorloge: 0, precision: Infinity,
   };
   salon = ici;
   const vivant = (action) => (...args) => { if (salon === ici) action(...args); };
   const panne = vivant((erreur) => fermer(messageErreur(erreur)));
-  ici.ecoutes.push(f.onSnapshot(refSalon(code), vivant((d) => recevoirSalon(d)), panne));
+  ici.ecoutes.push(f.onValue(refInfos(code), vivant((d) => recevoirSalon(d.val())), panne));
   for (let i = 0; i < JOUEURS_MAX; i++) {
-    if (i !== place) ici.ecoutes.push(f.onSnapshot(refJoueur(code, i), vivant((d) => recevoirFiche(i, d)), panne));
+    if (i !== place) ici.ecoutes.push(f.onValue(refJoueur(code, i), vivant((d) => recevoirFiche(i, d.val())), panne));
   }
+  // À chaque (re)connexion, on demande au serveur de nous marquer absents si elle se coupe : onglet
+  // fermé, téléphone en veille… Notre prochaine fiche efface cette marque.
+  ici.ecoutes.push(f.onValue(f.ref(f.base, '.info/connected'), vivant((d) => {
+    if (!d.val()) return;
+    f.onDisconnect(f.child(refJoueur(code, place), 'absent')).set(true).catch((erreur) => console.warn('En ligne :', erreur));
+    ici.aEnvoyer = true;
+  })));
   ici.aEnvoyer = true;              // règle l'horloge à la prochaine seconde
   afficher();
 }
 
-function recevoirSalon(document) {
-  if (!document.exists()) {
-    if (!document.metadata.fromCache) fermer('Le créateur a fermé le salon.');
+function recevoirSalon(donnees) {
+  if (!donnees) {
+    fermer('Le créateur a fermé le salon.');
     return;
   }
-  const donnees = document.data();
   salon.donnees = donnees;
-  // « actif » est l'heure du serveur au lancement : vide tant qu'il ne l'a pas confirmée
-  if (donnees.etat === 'course' && donnees.actif && donnees.manche > salon.manche) {
+  // Chez le créateur, « actif » est d'abord une estimation : on attend l'heure exacte du serveur,
+  // la même pour tous
+  if (donnees.etat === 'course' && !salon.ecritures && donnees.manche > salon.manche) {
     salon.manche = donnees.manche;
-    if (donnees.places.includes(salon.place) && salon.pret) demarrer(donnees);
+    const places = [...donnees.places].map(Number);
+    if (places.includes(salon.place) && salon.pret) demarrer({ ...donnees, places });
   }
   afficher();
 }
 
-function recevoirFiche(place, document) {
+// Réservé au créateur : change les infos du salon, en gardant les autres
+async function modifierSalon(changements) {
+  const ici = salon;
+  ici.ecritures++;
+  try {
+    await f.set(refInfos(ici.code), { ...ici.donnees, ...changements, actif: f.serverTimestamp() });
+  } finally {
+    ici.ecritures--;
+    if (salon === ici) recevoirSalon(ici.donnees); // confirmé : l'heure est maintenant exacte
+  }
+}
+
+function recevoirFiche(place, donnees) {
   const connu = salon.fiches[place];
-  if (!document.exists()) {
+  if (!donnees) {
     delete salon.fiches[place];
     if (connu && enPartie()) course.retirerJoueur(place);
     afficher();
     return;
   }
-  const fiche = document.data();
+  const fiche = lireFiche(donnees);
   // Le premier message peut dater (joueur absent depuis longtemps) : on se fie à l'heure du serveur
-  const age = connu || !fiche.vu ? 0 : Math.max(0, heureServeur() - fiche.vu.toMillis() / 1000);
+  const age = connu ? 0 : Math.max(0, heureServeur() - fiche.vu / 1000);
   salon.fiches[place] = { ...fiche, recu: maintenant() - age };
-  if (enPartie() && fiche.manche === salon.manche && fiche.etat && salon.partie.places.includes(place)) {
+  if (enPartie() && fiche.manche === salon.manche && fiche.etat && !fiche.absent && salon.partie.places.includes(place)) {
     course.recevoirEtat(place, fiche.etat, fiche.robots);
   }
   if (!enPartie()) afficher();
@@ -210,30 +245,28 @@ function sortir(message = '') {
   for (const arreter of ancien.ecoutes) arreter();
   ancien.ecouteEvenements?.();
   const ferme = ancien.donnees?.createur === f.uid && ancien.donnees.etat === 'attente';
-  (ferme ? supprimerSalon(ancien.code) : f.deleteDoc(refJoueur(ancien.code, ancien.place)))
-    .catch((erreur) => console.warn('En ligne :', erreur)); // sinon, le ménage s'en chargera
+  f.remove(ferme ? refSalon(ancien.code) : refJoueur(ancien.code, ancien.place))
+    .then(() => { if (ferme) oublierSalon(ancien.code); })
+    .catch((erreur) => console.warn('En ligne :', erreur)) // sinon, le ménage s'en chargera
+    .then(() => { if (!salon && !occupe) f.goOffline(f.base); }); // libère une des 100 connexions
   afficher(message);
 }
 
-async function supprimerSalon(code) {
-  const [joueurs, evenements] = await Promise.all([
-    f.getDocs(f.collection(f.base, 'salons', code, 'joueurs')),
-    f.getDocs(refEvenements(code)),
-  ]);
-  // Le salon en dernier : tant qu'il existe, on peut encore retrouver ce qu'il contient
-  const refs = [...evenements.docs, ...joueurs.docs].map((d) => d.ref).concat(refSalon(code));
-  while (refs.length) {
-    const lot = f.writeBatch(f.base);
-    for (const ref of refs.splice(0, 100)) lot.delete(ref);
-    await lot.commit();
-  }
+// Ménage. Un salon resté ouvert (onglet fermé d'un coup, batterie vide…) ne peut être supprimé par un
+// autre onglet qu'après une heure : on retient donc ceux créés sur cet appareil, pour y revenir plus tard.
+const mesSalons = () => lire(CLE_SALONS).split(',').filter(Boolean);
+const retenirSalon = (code) => ecrire(CLE_SALONS, [...new Set([...mesSalons(), code])].join(','));
+const oublierSalon = (code) => ecrire(CLE_SALONS, mesSalons().filter((c) => c !== code).join(','));
+
+async function supprimerSiPerime(code) {
+  const infos = (await f.get(refInfos(code))).val();
+  const limite = Date.now() - (DUREE_SALON + 60) * 1000; // marge : nos horloges diffèrent
+  if (infos && infos.actif >= limite) return;
+  if (infos) await f.remove(refSalon(code));
+  oublierSalon(code);
 }
 
-async function supprimerVieuxSalons() {
-  const limite = f.Timestamp.fromMillis(Date.now() - (DUREE_SALON + 60) * 1000); // marge : nos horloges diffèrent
-  const vieux = await f.getDocs(f.query(f.collection(f.base, 'salons'), f.where('actif', '<', limite), f.limit(VIEUX_SALONS)));
-  for (const d of vieux.docs) await supprimerSalon(d.id);
-}
+const supprimerVieuxSalons = () => Promise.all(mesSalons().filter((c) => c !== salon?.code).map(supprimerSiPerime));
 
 // ---------------------------------------------------------------------------
 // Envois : toute notre fiche d'un coup. Jamais deux envois en même temps : après une coupure, on
@@ -249,7 +282,7 @@ async function envoyer() {
   ici.envoye = avant;
   ici.aEnvoyer = false;
   try {
-    await f.setDoc(refJoueur(ici.code, ici.place), {
+    await f.set(refJoueur(ici.code, ici.place), {
       uid: f.uid, pseudo: ici.pseudo, look: ici.look.id, vu: f.serverTimestamp(),
       manche: ici.manche, pret: ici.pret, etat: etat?.moi ?? null, robots: etat?.robots ?? [],
     });
@@ -263,6 +296,7 @@ async function envoyer() {
     if (salon === ici && ++ici.refus >= 4 && !ici.partie) sortir('Tu as été absent trop longtemps.');
   } finally {
     ici.enVol = false;
+    ici.confirme = maintenant();
   }
 }
 
@@ -276,9 +310,10 @@ setInterval(() => {
 // était court, plus la mesure est juste : on garde la meilleure.
 async function reglerHorloge(ici, avant, apres) {
   if (apres - avant >= ici.precision) return;
-  const { vu } = (await f.getDocFromServer(refJoueur(ici.code, ici.place))).data();
+  const vu = (await f.get(f.child(refJoueur(ici.code, ici.place), 'vu'))).val();
+  if (!vu) return;
   ici.precision = apres - avant;
-  ici.ecartHorloge = vu.toMillis() / 1000 - (avant + apres) / 2;
+  ici.ecartHorloge = vu / 1000 - (avant + apres) / 2;
 }
 const heureServeur = () => (salon.precision < Infinity ? maintenant() + salon.ecartHorloge : Date.now() / 1000);
 
@@ -288,7 +323,7 @@ const heureServeur = () => (salon.precision < Infinity ? maintenant() + salon.ec
 const enPartie = () => salon?.partie != null && !salon.partie.finie;
 let lancerCourse = null;            // fourni par jeu.js
 
-const estLa = (fiche) => maintenant() - fiche.recu < ABSENCE;
+const estLa = (fiche) => !fiche.absent && maintenant() - fiche.recu < ABSENCE;
 
 async function lancer() {
   const places = [salon.place, ...Object.keys(salon.fiches).map(Number)
@@ -296,8 +331,8 @@ async function lancer() {
   if (!suisCreateur() || places.length < JOUEURS_MIN) return;
   ui.lancer.disabled = true;
   try {
-    await avecDelai(f.updateDoc(refSalon(salon.code), {
-      etat: 'course', manche: f.increment(1), graine: Math.floor(Math.random() * 2 ** 31), places, actif: f.serverTimestamp(),
+    await avecDelai(modifierSalon({
+      etat: 'course', manche: salon.donnees.manche + 1, graine: Math.floor(Math.random() * 2 ** 31), places: places.join(''),
     }));
   } catch (erreur) {
     afficher(messageErreur(erreur));
@@ -306,17 +341,17 @@ async function lancer() {
 
 function demarrer({ graine, piste, places, actif }) {
   const ici = salon;
-  const depart = actif.toMillis() / 1000 + DELAI_DEPART;
+  const depart = actif / 1000 + DELAI_DEPART;
   const partie = { depart, places, finie: false, debut: maintenant(), muets: new Set(), image: maintenant(), finiEnvoye: false, dernierEtat: null };
   ici.partie = partie;
   ici.pret = false;
 
-  const evenements = f.query(refEvenements(ici.code), f.where('manche', '==', ici.manche));
-  ici.ecouteEvenements = f.onSnapshot(evenements, (liste) => {
-    for (const { type, doc } of liste.docChanges()) {
-      if (type !== 'added') continue;
-      const evenement = doc.data();
-      if (salon === ici && enPartie() && evenement.par !== ici.place) course.recevoirEvenement(evenement);
+  const refManche = f.child(refEvenements(ici.code), String(ici.manche));
+  ici.ecouteEvenements = f.onChildAdded(refManche, (d) => {
+    const evenement = d.val();
+    const par = Number(evenement.par);
+    if (salon === ici && enPartie() && par !== ici.place) {
+      course.recevoirEvenement({ ...evenement, par, cibles: Object.values(evenement.cibles ?? {}) });
     }
   }, (erreur) => console.warn('En ligne :', erreur));
 
@@ -336,7 +371,7 @@ function demarrer({ graine, piste, places, actif }) {
     temps: () => maintenant() + ici.ecartHorloge - depart,
     chaqueImage,
     emettre: (evenement) => {
-      f.addDoc(refEvenements(ici.code), { ...evenement, par: ici.place, manche: ici.manche, date: f.serverTimestamp() })
+      f.set(f.push(refManche), { ...evenement, par: String(ici.place) })
         .catch((erreur) => console.warn('En ligne : objet perdu', erreur));
     },
     terminer: finirPartie,
@@ -355,7 +390,8 @@ function chaqueImage() {
   partie.image = t;
   // Avant le départ, ou une fois l'arrivée annoncée, un signe de vie par seconde suffit
   const calme = t + salon.ecartHorloge < partie.depart - 0.3 || (partie.finiEnvoye && course.monEtat().fini);
-  if (t - salon.envoye >= (calme ? 1 : 1 / ENVOIS_PAR_SECONDE)) envoyer();
+  // Petite pause après chaque confirmation : les règles refusent deux fiches en moins de 50 ms
+  if (t - salon.envoye >= (calme ? 1 : 1 / ENVOIS_PAR_SECONDE) && t - salon.confirme > 0.06) envoyer();
 
   // Envoi bloqué : c'est nous qui avons perdu internet, les autres n'ont pas quitté
   const coupe = salon.enVol && t - salon.envoye > 3;
@@ -393,19 +429,19 @@ function revenir() {
   salon.pret = true;
   salon.look = lookEquipe();
   salon.aEnvoyer = true;
-  if (suisCreateur()) rouvrir(salon.code);
+  if (suisCreateur()) {
+    f.remove(refEvenements(salon.code)).catch((erreur) => console.warn('En ligne :', erreur));
+    changerSalon({ etat: 'attente', places: '' });
+  }
   ouvrir();
 }
 
-function rouvrir(code) {
-  f.updateDoc(refSalon(code), { etat: 'attente', places: [], actif: f.serverTimestamp() })
-    .catch((erreur) => afficher(messageErreur(erreur)));
+function changerSalon(changements) {
+  modifierSalon(changements).catch((erreur) => afficher(messageErreur(erreur)));
 }
 
 function choisirPiste(piste) {
-  if (!suisCreateur() || salon.donnees.etat !== 'attente') return;
-  f.updateDoc(refSalon(salon.code), { piste, actif: f.serverTimestamp() })
-    .catch((erreur) => afficher(messageErreur(erreur)));
+  if (suisCreateur() && salon.donnees.etat === 'attente') changerSalon({ piste });
 }
 
 // ---------------------------------------------------------------------------
@@ -498,13 +534,16 @@ async function tenter(action) {
   afficher('Connexion…');
   let message = '';
   let abandon = false;
-  const tentative = connecter().then(() => action(pseudo));
+  const tentative = connecter().then(() => {
+    f.goOnline(f.base);
+    return action(pseudo);
+  });
   // Réponse arrivée trop tard, ou écran fermé entre-temps : on rend la place
-  tentative.then(({ code, place }) => { if (abandon) f.deleteDoc(refJoueur(code, place)).catch(() => {}); }, () => {});
+  tentative.then(({ code, place }) => { if (abandon) f.remove(refJoueur(code, place)).catch(() => {}); }, () => {});
   try {
     const place = await avecDelai(tentative);
     if (ui.ecran.open) entrer(place, pseudo);
-    else f.deleteDoc(refJoueur(place.code, place.place)).catch(() => {});
+    else f.remove(refJoueur(place.code, place.place)).catch(() => {});
     supprimerVieuxSalons().catch((erreur) => console.warn('En ligne : ménage', erreur));
   } catch (erreur) {
     abandon = true;

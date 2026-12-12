@@ -1,0 +1,112 @@
+{
+  // Règles de la course en ligne d'Anime Run, à coller dans la console Firebase
+  // (Realtime Database → Règles → Publier). Le classement a les siennes : firestore.rules.
+  // Les limites sont celles de multi.js, et de resumer() et prevenir() dans course.js.
+  "rules": {
+    "salons": {
+      // Ménage : seuls les salons sans activité depuis plus d'une heure peuvent être listés
+      ".indexOn": "infos/actif",
+      ".read": "auth != null && query.orderByChild == 'infos/actif' && query.endAt < now - 3600000 && query.limitToFirst <= 10",
+
+      "$code": {
+        // Supprimer un salon entier : son créateur, ou n'importe qui s'il est périmé
+        ".write": "auth != null && data.exists() && !newData.exists() && (data.child('infos/createur').val() === auth.uid || (data.child('infos/actif').isNumber() && data.child('infos/actif').val() < now - 3600000))",
+
+        // Piste, graine, état : écrits par le créateur seulement
+        "infos": {
+          ".read": "auth != null",
+          ".write": "auth != null && $code.matches(/^[A-HJ-NP-Z][A-HJ-NP-Z][A-HJ-NP-Z][A-HJ-NP-Z]$/) && newData.exists() && (!data.exists() || data.child('createur').val() === auth.uid)",
+          ".validate": "newData.hasChildren(['createur', 'actif', 'etat', 'manche', 'graine', 'piste', 'places'])",
+          "createur": { ".validate": "newData.val() === auth.uid" },
+          "actif": { ".validate": "newData.val() === now" },
+          "etat": { ".validate": "newData.val() === 'attente' || newData.val() === 'course'" },
+          "manche": { ".validate": "newData.isNumber() && newData.val() <= 1000 && (data.exists() ? (newData.val() === data.val() || newData.val() === data.val() + 1) : newData.val() === 0)" },
+          "graine": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2147483648 && newData.val() % 1 === 0" },
+          "piste": { ".validate": "newData.val() === 'cerisiers' || newData.val() === 'ville' || newData.val() === 'plage'" },
+          "places": { ".validate": "newData.isString() && newData.val().matches(/^0?1?2?3?$/)" },
+          "$autre": { ".validate": false }
+        },
+
+        // Quatre places numérotées : jamais plus de quatre joueurs
+        "joueurs": {
+          ".read": "auth != null",
+          "$place": {
+            // Écrire ma fiche, ou prendre avant le départ une place libre ou abandonnée (joueur
+            // déconnecté, ou trois minutes de silence). Effacer : la mienne, une abandonnée, ou le créateur.
+            ".write": "auth != null && $place.matches(/^[0-3]$/) && (newData.exists() ? (newData.child('uid').val() === auth.uid && root.child('salons').child($code).child('infos').exists() && (data.child('uid').val() === auth.uid || (root.child('salons').child($code).child('infos/etat').val() === 'attente' && (!data.exists() || data.child('absent').val() === true || data.child('vu').val() < now - 180000)))) : (data.child('uid').val() === auth.uid || data.child('absent').val() === true || (data.child('vu').isNumber() && data.child('vu').val() < now - 180000) || root.child('salons').child($code).child('infos/createur').val() === auth.uid))",
+            ".validate": "newData.hasChildren(['uid', 'pseudo', 'look', 'vu', 'manche', 'pret'])",
+            "uid": { ".validate": "newData.val() === auth.uid" },
+            "pseudo": { ".validate": "newData.isString() && newData.val().length >= 3 && newData.val().length <= 12" },
+            "look": { ".validate": "newData.isString() && newData.val().length <= 20" },
+            // 20 fois par seconde au plus
+            "vu": { ".validate": "newData.val() === now && (!data.exists() || now >= data.val() + 50)" },
+            "manche": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000" },
+            "pret": { ".validate": "newData.isBoolean()" },
+            // Écrit par le serveur quand la connexion du joueur se coupe
+            "absent": { ".validate": "newData.val() === true" },
+            "etat": {
+              ".validate": "newData.hasChildren(['i', 't', 'd', 'v', 'c', 's', 'b', 'tr', 'tu', 'en', 'to'])",
+              "i": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3" },
+              "t": { ".validate": "newData.isNumber() && newData.val() >= -10 && newData.val() <= 3600" },
+              "d": { ".validate": "newData.isNumber() && newData.val() >= -10 && newData.val() <= 2100" },
+              "v": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 60" },
+              "c": { ".validate": "newData.val() === -1 || newData.val() === 0 || newData.val() === 1" },
+              "s": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+              "b": { ".validate": "newData.isNumber() && newData.val() >= -1" },
+              "tr": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2" },
+              "tu": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3" },
+              "en": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5" },
+              "to": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2" },
+              // 2000 m en moins de 40 s : impossible
+              "a": { ".validate": "newData.isNumber() && newData.val() >= 40 && newData.val() <= 3600" },
+              "$autre": { ".validate": false }
+            },
+            "robots": {
+              "$rang": {
+                ".validate": "$rang.matches(/^[0-2]$/) && newData.hasChildren(['i', 't', 'd', 'v', 'c', 's', 'b', 'tr', 'tu', 'en', 'to'])",
+                "i": { ".validate": "newData.val() === 4 || newData.val() === 5 || newData.val() === 6" },
+                "t": { ".validate": "newData.isNumber() && newData.val() >= -10 && newData.val() <= 3600" },
+                "d": { ".validate": "newData.isNumber() && newData.val() >= -10 && newData.val() <= 2100" },
+                "v": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 60" },
+                "c": { ".validate": "newData.val() === -1 || newData.val() === 0 || newData.val() === 1" },
+                "s": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+                "b": { ".validate": "newData.isNumber() && newData.val() >= -1" },
+                "tr": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2" },
+                "tu": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3" },
+                "en": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5" },
+                "to": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2" },
+                "a": { ".validate": "newData.isNumber() && newData.val() >= 40 && newData.val() <= 3600" },
+                "$autre": { ".validate": false }
+              }
+            },
+            "$autre": { ".validate": false }
+          }
+        },
+
+        // Objets lancés, rangés par manche. On ne peut parler qu'au nom de sa place (ou d'un rival
+        // ordi). Le créateur les efface entre deux courses.
+        "evenements": {
+          ".write": "auth != null && !newData.exists() && root.child('salons').child($code).child('infos/createur').val() === auth.uid",
+          "$manche": {
+            ".read": "auth != null",
+            "$id": {
+              ".write": "auth != null && !data.exists() && newData.exists() && $manche.matches(/^[0-9]+$/) && $manche.length <= 4 && newData.child('par').isString() && newData.child('par').val().matches(/^[0-3]$/) && root.child('salons').child($code).child('joueurs').child(newData.child('par').val()).child('uid').val() === auth.uid",
+              ".validate": "newData.hasChildren(['par', 'de', 'type', 'couloir', 'd', 'v', 't'])",
+              "par": { ".validate": "newData.isString()" },
+              "de": { ".validate": "newData.val() === 4 || newData.val() === 5 || newData.val() === 6 || (newData.val() === 0 && newData.parent().child('par').val() === '0') || (newData.val() === 1 && newData.parent().child('par').val() === '1') || (newData.val() === 2 && newData.parent().child('par').val() === '2') || (newData.val() === 3 && newData.parent().child('par').val() === '3')" },
+              "type": { ".validate": "newData.val() === 'petales' || newData.val() === 'encre' || newData.val() === 'tornade' || newData.val() === 'touche'" },
+              "cibles": {
+                "$rang": { ".validate": "$rang.matches(/^[0-2]$/) && newData.isNumber() && newData.val() >= 0 && newData.val() <= 6 && newData.val() % 1 === 0" }
+              },
+              "couloir": { ".validate": "newData.val() === -1 || newData.val() === 0 || newData.val() === 1" },
+              "d": { ".validate": "newData.isNumber() && newData.val() >= -10 && newData.val() <= 2100" },
+              "v": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 60" },
+              "t": { ".validate": "newData.isNumber() && newData.val() >= -10 && newData.val() <= 3600" },
+              "$autre": { ".validate": false }
+            }
+          }
+        }
+      }
+    }
+  }
+}

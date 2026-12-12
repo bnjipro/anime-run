@@ -24,8 +24,9 @@ et une course en ligne de 2 à 4 joueurs.
 - `boutique.js` : tirelire, boutique de personnages (liste `LOOKS` : noms, prix, couleurs, accessoires), aperçu 3D.
 - `course.js` : mode Course (choix piste/difficulté, rivaux, objets, parcours, podium 3D) ; réglages en haut du fichier.
 - `multi.js` : course en ligne (connexion, salons, horloge commune, envois, écran « En ligne ») ; réglages en haut.
-- `firestore.rules` : règles de sécurité de la base. Ce fichier n'est pas déployé tout seul :
-  après une modification, le recoller dans la console Firebase (Firestore → Règles → Publier).
+- `firestore.rules` (classement) et `database.rules.json` (course en ligne) : règles de sécurité des
+  deux bases. Ces fichiers ne sont pas déployés tout seuls : après une modification, recoller le
+  fichier dans la console Firebase (Firestore ou Realtime Database → Règles → Publier).
 
 ## Lancer le jeu
 Le double-clic sur `index.html` ne marche pas : les navigateurs bloquent les modules ES
@@ -135,9 +136,15 @@ python3 -m http.server 8000
 - Course en ligne (`multi.js` + `course.js`, bouton « 🌐 En ligne ») : même `partie.etat === 'rivaux'`.
   - `multi.js` fait le réseau et appelle `course.lancerEnLigne(liens)` ; dans `course.js`, la variable
     `reseau` vaut `null` hors ligne et toutes les branches en ligne en dépendent.
-  - Firestore : `salons/{CODE}` (écrit par le créateur), `joueurs/{0..3}` (une fiche par place) et
-    `evenements` (objets lancés). SDK complet (écoute en direct) et connexion anonyme, une par onglet.
-    À activer dans la console : Authentication → Sign-in method → Anonyme.
+  - Firebase Realtime Database (europe-west1, `ADRESSE_BASE`) : `salons/{CODE}/infos` (écrit par le
+    créateur), `joueurs/{0..3}` (une fiche par place) et `evenements/{manche}` (objets lancés).
+    Connexion anonyme, une par onglet (Authentication → Sign-in method → Anonyme).
+  - La base ne garde ni `null` ni liste vide : `lireFiche` les remet à la réception.
+  - Joueur déconnecté : le serveur écrit `absent: true` dans sa fiche (`onDisconnect`) ; sa place est
+    libre avant le départ, et il peut revenir pendant la course.
+  - Ménage : chaque appareil retient les salons qu'il a créés (`animeRun.mesSalons`) et supprime ceux
+    restés ouverts plus d'une heure (`supprimerVieuxSalons`). La règle `.read` de `salons` (lister les
+    vieux salons) est refusée par le vrai serveur et ne sert donc à rien : à enlever un jour.
   - Chacun calcule son coureur et décide s'il est touché ; les autres sont `distant` : position
     prolongée avec la dernière vitesse reçue, puis rapprochée en douceur (`avancerDistant`).
   - Rivaux ordi : calculés par le joueur présent de plus petit numéro (`choisirPilote`), envoyés dans
@@ -145,13 +152,12 @@ python3 -m http.server 8000
   - Même piste : `creerParcours(alea)` avec la graine du salon. Dans cette fonction et la grille de
     départ, ne jamais utiliser `Math.random`. `temps` vient de l'heure du serveur.
   - Impossible de mettre en pause : le panneau s'ouvre, la course continue.
-  - Les clés et limites de `resumer()` et `prevenir()` (`course.js`) sont vérifiées par `firestore.rules`,
-    qui est proche de la limite de 1 000 expressions : tester avant d'ajouter un champ.
-  - Quota gratuit (20 000 écritures et 50 000 lectures par jour, partagé avec le classement) : environ
-    11 courses par jour à 4 joueurs, 26 à 2. `ENVOIS_PAR_SECONDE` à 2 double à peu près ces nombres.
-  - Test sans toucher à la vraie base : émulateur Firebase (Firestore 8080, Auth 9099), puis
-    `http://localhost:8000/?emulateur`. À partir de 3 onglets, utiliser des profils Chrome différents
-    (l'émulateur est limité à 6 connexions par navigateur).
+  - Les clés et limites de `resumer()` et `prevenir()` (`course.js`) sont vérifiées par
+    `database.rules.json` : modifier les deux, puis republier les règles.
+  - Offre gratuite : 100 joueurs connectés en même temps et 10 Go reçus par mois une course à 4 pèse
+    environ 1,5 Mo, soit plus de 100 courses par jour tous les jours.
+  - La partie `salons` de `firestore.rules` servait à l'ancienne version du mode en ligne : inutile.
+  - `?emulateur` (en local) : émulateur Firebase, Realtime Database 9000 et Auth 9099.
 - La vitesse monte de `VITESSE_DEPART` à `VITESSE_MAX` (`ACCELERATION` par seconde).
 - Performance mesurée (Chrome, processeur ralenti 6 fois) : 60 images/s, 80 à 200 objets dessinés.
 - Rendu toon : `MeshToonMaterial` avec un dégradé à 3 paliers (`gradientMap`) et

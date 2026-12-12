@@ -1070,8 +1070,8 @@ function avancerDistant(c, dt) {
   o.animerCoureur(c.modele, c.p, dt, c.v, c.v < 0.8 ? 'attente' : 'course', c.turbo > 0 ? 1 : 0);
 }
 
-// Ce que les autres doivent savoir d'un coureur. Les clés sont courtes : 4 envois par seconde.
-// (mêmes clés et mêmes limites dans firestore.rules)
+// Ce que les autres doivent savoir d'un coureur. Les clés sont courtes : plusieurs envois par seconde.
+// (mêmes clés et mêmes limites dans database.rules.json)
 function resumer(c) {
   return {
     i: c.id, t: arrondir(temps), d: arrondir(c.d), v: arrondir(c.v), c: c.p.couloir, s: c.sauts, b: c.brise,
