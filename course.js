@@ -33,6 +33,7 @@ const NIVEAUX = {
   },
 };
 const CLE_DIFFICULTE = 'animeRun.difficulte';
+const CLE_OBJET_VU = 'animeRun.objetVu'; // le joueur sait se servir d'un objet
 const CLE_PISTE = 'animeRun.piste';
 
 // Chaque piste a son caractère : probabilités [barrière à sauter, bloc à contourner] par couloir
@@ -106,6 +107,7 @@ const VISIBLE_DERRIERE = 8;
 
 const hasard = (a, b) => a + Math.random() * (b - a);
 const auHasard = (liste) => liste[Math.floor(Math.random() * liste.length)];
+const auDoigt = matchMedia('(hover: none) and (pointer: coarse)'); // même règle que .tactile dans style.css
 const borner = THREE.MathUtils.clamp;
 
 // ---------------------------------------------------------------------------
@@ -451,7 +453,9 @@ function prendreBoite(c, boite) {
   if (boite.mesh) eclat([0xff8a1f, 0xffffff, 0xffe14f], c.p.x, 1.2, zDe(boite.d), 12, 4);
   if (c === moi) {
     o.sons.bonus();
-    informer(`${OBJETS[c.objet].icone} ${OBJETS[c.objet].nom}`);
+    const nom = `${OBJETS[c.objet].icone} ${OBJETS[c.objet].nom}`;
+    if (lire(CLE_OBJET_VU)) informer(nom);
+    else informer(`${nom} : ${auDoigt.matches ? 'touche le bouton' : 'appuie sur Q'} !`, false, 5);
   }
 }
 
@@ -494,7 +498,10 @@ function utiliserObjet(c) {
     else if (c === moi) informer(`🌪️ ${cible.nom} s'envole !`);
   }
   c.objet = null;
-  if (c === moi) o.progresser('objet');
+  if (c === moi) {
+    o.progresser('objet');
+    ecrire(CLE_OBJET_VU, '1');
+  }
   return true;
 }
 
@@ -739,6 +746,7 @@ export function lancer() {
   ui.hudCourse.hidden = ui.boutonObjet.hidden = false;
   ui.ecranArrivee.hidden = true;
   afficherElements();
+  if (!lire(CLE_OBJET_VU)) informer('Attrape les boîtes ? pour avoir des objets', false, 6);
 }
 
 // Retire tout ce que la course a posé dans la scène

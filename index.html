@@ -66,6 +66,15 @@
   </dialog>
   <div id="annonce" role="status" hidden></div>
 
+  <!-- Tutoriel de la première partie (rempli par tutoriel.js) -->
+  <div id="tutoriel" role="status" hidden>
+    <div id="touchesTutoriel" class="clavier"></div>
+    <div id="gesteTutoriel" class="tactile" aria-hidden="true"><span>👆</span></div>
+    <p id="texteTutoriel"></p>
+    <div id="pointsTutoriel" aria-hidden="true"></div>
+    <button id="passerTutoriel" class="bouton" type="button">Passer</button>
+  </div>
+
   <!-- Réglages (gérés par reglages.js) -->
   <dialog id="ecranReglages" class="panneau" aria-labelledby="titreReglages">
     <h2 id="titreReglages">⚙️ Réglages</h2>
@@ -82,7 +91,10 @@
       <button type="button" class="carte" data-choix="moyenne"><b>Moyenne</b><small>Équilibrée</small></button>
       <button type="button" class="carte" data-choix="haute"><b>Haute</b><small>La plus belle</small></button>
     </div>
-    <button id="fermerReglages" class="bouton principal" type="button">OK</button>
+    <div class="boutons">
+      <button id="fermerReglages" class="bouton principal" type="button">OK</button>
+      <button id="revoirTutoriel" class="bouton" type="button">Revoir le tutoriel</button>
+    </div>
   </dialog>
 
   <!-- Avant une course : choix de la piste et de la difficulté (rempli par course.js) -->

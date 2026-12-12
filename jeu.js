@@ -5,6 +5,7 @@ import { preparerEnvoi } from './classement.js';
 import { couleursEquipees, remplirTirelire, installerBoutique } from './boutique.js';
 import { installerDecor, choisirPiste, pisteActuelle, animerDecorLointain, avancerPiste, montrerContours } from './decor.js';
 import { reglages, surReglage, seuilGlisse, QUALITES } from './reglages.js';
+import { lancerTutoriel, tutorielActif, tutorielAFaire, oublierTutoriel, fermerTutoriel, signaler } from './tutoriel.js';
 import { installerMissions, progresser, atteindre, faireLePoint, debogageMissions } from './missions.js';
 import * as course from './course.js';
 
@@ -969,6 +970,7 @@ function lancerDash() {
   partie.dashRestant = DASH_DUREE;
   sons.dash();
   progresser('dash');
+  signaler('dash');
 }
 
 function mettreAJourDash(dt) {
@@ -1055,9 +1057,7 @@ function reinitialiser() {
   partie.boost = 0;
   annulerBonus();
   heros.userData.corps.rotation.x = 0;
-  zDerniereRangee = Z_PREMIERE_RANGEE + ESPACEMENT_MIN;
-  prochainEspacement = ESPACEMENT_MIN;
-  genererSiBesoin();
+  if (!tutorielAFaire()) preparerRangees();
   afficherHud();
 }
 
@@ -1071,6 +1071,7 @@ function demarrer() {
   if (partie.etat === 'course') return;
   reinitialiser();
   changerEtat('course');
+  if (tutorielAFaire()) lancerTutoriel(commencerApresTutoriel);
   sons.depart();
   musique.demarrer();
   ui.depart.hidden = true;
@@ -1079,9 +1080,33 @@ function demarrer() {
   horloge.getDelta(); // ne pas compter le temps passé sur l'écran
 }
 
+// La vraie partie s'enchaîne sans coupure : on remet juste les compteurs à zéro
+function commencerApresTutoriel() {
+  Object.assign(partie, { vitesse: VITESSE_DEPART, distance: 0, dashRecharge: 0 });
+  preparerRangees();
+  sons.depart();
+}
+
+function preparerRangees() {
+  zDerniereRangee = Z_PREMIERE_RANGEE + ESPACEMENT_MIN;
+  prochainEspacement = ESPACEMENT_MIN;
+  genererSiBesoin();
+}
+
 // Mode Course contre 3 rivaux : même piste et même héros, mais tout le reste est dans course.js
 function demarrerRivaux() {
   if (partie.etat === 'course') return;
+  if (tutorielAFaire()) {
+    // Le tutoriel se joue sur la piste vide du mode infini, puis la course démarre
+    demarrer();
+    fermerTutoriel();
+    lancerTutoriel(() => {
+      musique.arreter();
+      changerEtat('accueil');
+      demarrerRivaux();
+    });
+    return;
+  }
   changerPiste(course.pisteChoisie());
   reinitialiser();
   viderPiste(); // course.js pose ses propres obstacles
@@ -1155,7 +1180,9 @@ function changerCouloir(direction) {
   if (!partieLancee() || (partie.etat === 'rivaux' && !course.peutBouger())) return;
   const avant = joueur.couloir;
   joueur.couloir = THREE.MathUtils.clamp(joueur.couloir + direction, -1, 1);
-  if (joueur.couloir !== avant) sons.couloir();
+  if (joueur.couloir === avant) return;
+  sons.couloir();
+  signaler('couloir');
 }
 
 function sauter() {
@@ -1165,6 +1192,7 @@ function sauter() {
     joueur.auSol = false;
     sons.saut();
     progresser('saut');
+    signaler('saut');
   }
 }
 
@@ -1305,6 +1333,12 @@ window.addEventListener('touchcancel', (e) => {
 document.getElementById('boutonInfini').addEventListener('click', () => {
   document.activeElement?.blur(); // pour qu'Espace ne « reclique » pas dessus
   if (partie.etat === 'accueil') demarrer();
+});
+document.getElementById('revoirTutoriel').addEventListener('click', () => {
+  document.getElementById('ecranReglages').close();
+  if (partie.etat !== 'accueil') retourAccueil();
+  oublierTutoriel();
+  demarrer();
 });
 document.getElementById('menuFin').addEventListener('click', () => {
   document.activeElement?.blur();
@@ -1471,14 +1505,14 @@ function boucle() {
   let dz = 0;
   let vitesseVue = 0;
   if (partie.etat === 'course') {
-    partie.vitesse = Math.min(VITESSE_MAX, partie.vitesse + ACCELERATION * dt);
+    if (!tutorielActif()) partie.vitesse = Math.min(VITESSE_MAX, partie.vitesse + ACCELERATION * dt);
     mettreAJourDash(dt);
     mettreAJourBonus(dt);
     dz = vitesseEffective() * dt;
-    partie.distance += dz;
+    if (!tutorielActif()) partie.distance += dz;
     avancerPiste(dz);
     avancerObjets(dz, dt);
-    genererSiBesoin();
+    if (!tutorielActif()) genererSiBesoin();
     mettreAJourJoueur(dt);
     verifierCollisions(dz);
     if (partie.etat === 'course') afficherHud();
