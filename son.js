@@ -181,6 +181,10 @@ export const sons = {
     [72, 76, 79, 84].forEach((m, i) => note({ type: 'square', f: frequence(m), debut: i * 0.07, duree: 0.18, volume: 0.12 }));
   },
 
+  mission() {
+    [79, 84, 88, 91, 96].forEach((m, i) => note({ type: 'triangle', f: frequence(m), debut: i * 0.08, duree: 0.25, volume: 0.2 }));
+  },
+
   // --- Mode Course ---
   decompte(partez) {
     note({ type: 'square', f: frequence(partez ? 84 : 72), duree: partez ? 0.5 : 0.18, volume: 0.16 });

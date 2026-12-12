@@ -57,6 +57,15 @@
     </div>
   </div>
 
+  <!-- Missions du jour (remplies par missions.js) et annonce quand l'une est réussie -->
+  <dialog id="ecranMissions" class="panneau" aria-labelledby="titreMissions">
+    <h2 id="titreMissions">🎯 Missions du jour</h2>
+    <ul id="listeMissions"></ul>
+    <p class="message">3 nouvelles missions chaque jour</p>
+    <button id="fermerMissions" class="bouton" type="button">Fermer</button>
+  </dialog>
+  <div id="annonce" role="status" hidden></div>
+
   <!-- Avant une course : choix de la piste et de la difficulté (rempli par course.js) -->
   <dialog id="ecranPreparation" class="panneau" aria-labelledby="titrePreparation">
     <h2 id="titrePreparation">🏁 Course</h2>
@@ -105,6 +114,7 @@
       <span>Touche ou glisse ↑ sauter</span>
       <span>Glisse ↓ dash</span>
     </div>
+    <button class="bulle" id="boutonMissions" type="button">🎯 Missions <b id="compteMissions">0/3</b></button>
     <div class="bulle" id="tirelire" aria-label="Tirelire"><span class="icone-piece"></span><b class="solde">0</b></div>
     <div class="boutons">
       <button class="bouton" id="boutonCourse" type="button">🏁 Course</button>

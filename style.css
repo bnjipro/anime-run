@@ -811,6 +811,122 @@ dialog.panneau h2 {
   font-size: 24px;
 }
 
+/* --- Missions du jour --- */
+#boutonMissions {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  font-family: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+#boutonMissions.fini {
+  background: #b9f5c4;
+}
+
+#listeMissions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  list-style: none;
+}
+
+#listeMissions li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 3px solid #1b1b2f;
+  border-radius: 14px;
+}
+
+#listeMissions .avancement {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  text-align: left;
+}
+
+#listeMissions .jauge {
+  width: 100%;
+}
+
+#listeMissions .jauge span {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  background: linear-gradient(90deg, #ff4f8b, #ffc83d);
+}
+
+#listeMissions .nombre {
+  font-size: 16px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+#listeMissions .gain {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+#listeMissions .gain b {
+  font-size: 22px;
+}
+
+#listeMissions .faite {
+  background: #b9f5c4;
+}
+
+#annonce {
+  position: fixed;
+  top: 128px;
+  left: 50%;
+  z-index: 3;
+  max-width: 92vw;
+  padding: 8px 20px;
+  border: 3px solid #1b1b2f;
+  border-radius: 999px;
+  background: #b9f5c4;
+  color: #1b1b2f;
+  font-size: 20px;
+  text-align: center;
+  pointer-events: none;
+  transform: translateX(-50%);
+  box-shadow: 4px 4px 0 #1b1b2f;
+}
+
+#annonce.entre {
+  animation: annonce 3.2s ease both;
+}
+
+@keyframes annonce {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -40px) scale(0.7);
+  }
+
+  8% {
+    opacity: 1;
+    transform: translate(-50%, 6px) scale(1.06);
+  }
+
+  14%,
+  90% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -20px);
+  }
+}
+
 /* --- Mode Course --- */
 #boutonCourse,
 #revanche {

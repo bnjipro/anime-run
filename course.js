@@ -494,6 +494,7 @@ function utiliserObjet(c) {
     else if (c === moi) informer(`🌪️ ${cible.nom} s'envole !`);
   }
   c.objet = null;
+  if (c === moi) o.progresser('objet');
   return true;
 }
 
@@ -770,6 +771,11 @@ function franchirLigne() {
   o.sons.arrivee();
   const place = classement().indexOf(moi); // ne peut plus changer
   remplirTirelire(niveau.pieces[place]);
+  o.progresser('course');
+  o.progresser(`piste-${nomPiste}`);
+  if (place < 3) o.progresser('podium');
+  if (place === 0) o.progresser('victoire');
+  o.faireLePoint();
   informer(`Arrivée : ${NOM_PLACE[place]} !`, false, 9);
   for (let i = 0; i < 4; i++) eclat([0xff4f8b, 0xffe14f, 0x3ee8ff, 0x35c46a], hasard(-3, 3), hasard(2, 4), hasard(-9, -4), 16, 8);
 }

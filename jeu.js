@@ -4,6 +4,7 @@ import { preparer as preparerSon, activer as activerSon, basculerMuet, estMuet, 
 import { preparerEnvoi } from './classement.js';
 import { couleursEquipees, remplirTirelire, installerBoutique } from './boutique.js';
 import { installerDecor, choisirPiste, pisteActuelle, animerDecorLointain, avancerPiste } from './decor.js';
+import { installerMissions, progresser, atteindre, faireLePoint, debogageMissions } from './missions.js';
 import * as course from './course.js';
 
 // ---------------------------------------------------------------------------
@@ -767,7 +768,10 @@ function verifierCollisions(dz) {
           prendreBonus(d.type);
         } else {
           sons.piece();
-          partie.pieces += bonus.double > 0 ? 2 : 1;
+          const gain = bonus.double > 0 ? 2 : 1;
+          partie.pieces += gain;
+          progresser('pieces', gain);
+          atteindre('piecesPartie', partie.pieces);
         }
       }
     } else if (joueur.y < d.hauteur) {
@@ -799,6 +803,7 @@ function prendreBonus(type) {
   if (type === 'bouclier') bonus.bouclier = true;
   else bonus[type] = DUREE_BONUS[type]; // en reprendre un relance sa durée
   sons.bonus();
+  progresser('bonus');
 }
 
 function mettreAJourBonus(dt) {
@@ -950,6 +955,7 @@ function lancerDash() {
   if (partie.etat !== 'course' || partie.dashRestant > 0 || partie.dashRecharge > 0) return;
   partie.dashRestant = DASH_DUREE;
   sons.dash();
+  progresser('dash');
 }
 
 function mettreAJourDash(dt) {
@@ -1024,6 +1030,7 @@ function afficherHud() {
 }
 
 function reinitialiser() {
+  faireLePoint();
   viderPiste();
   Object.assign(joueur, { couloir: 0, x: 0, y: 0, vy: 0, auSol: true });
   partie.vitesse = VITESSE_DEPART;
@@ -1095,6 +1102,9 @@ function perdre() {
   ui.record.hidden = !record;
   preparerEnvoi({ score, pieces: partie.pieces });
   remplirTirelire(partie.pieces);
+  progresser('metres', partie.distance);
+  atteindre('score', score);
+  faireLePoint();
   ui.fin.hidden = false;
   afficherHud();
 }
@@ -1127,6 +1137,7 @@ function sauter() {
     joueur.vy = FORCE_SAUT;
     joueur.auSol = false;
     sons.saut();
+    progresser('saut');
   }
 }
 
@@ -1475,11 +1486,13 @@ course.installer({
   scene, camera, joueur, partie, heros, sons, musique,
   toon, avecContour, bloc, boule, fabriquer, creerHeros,
   deplacerCoureur, animerCoureur, mettreAJourJoueur, ombreSol, ajusterOmbre,
-  emettre, geoPoussiere, geoEtincelle, briserObstacle,
+  emettre, geoPoussiere, geoEtincelle, briserObstacle, progresser, faireLePoint,
   demarrer: demarrerRivaux, retourAccueil,
   LARGEUR_COULOIR, FORCE_SAUT, HEROS_DEMI_LARGEUR, HEROS_DEMI_PROFONDEUR, largeurPiste,
 });
 
+installerMissions(sons);
+
 window.__jeuDemarre = true;
 // Accès pratique pour le débogage / les tests dans la console
-window.__jeu = { joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel, course: course.debogage };
+window.__jeu = { joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel, course: course.debogage, missions: debogageMissions };
