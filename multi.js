@@ -137,12 +137,20 @@ async function rejoindre(code, pseudo) {
       f.get(f.ref(f.base, `salons/${code}/joueurs`)),
     ]);
     if (!s.exists()) throw new Refus(`Aucun salon « ${code} ». Vérifie le code !`);
-    if (s.val().etat !== 'attente') throw new Refus('La course est déjà partie. Réessaie à la fin !');
+    const infos = s.val();
+    if (infos.etat !== 'attente') {
+      if (infos.createur !== f.uid) throw new Refus('La course est déjà partie. Réessaie à la fin !');
+      // Le créateur a rechargé la page en pleine course : lui seul peut rouvrir le salon. Les autres
+      // finissent leur course, puis le retrouvent dans la salle d'attente.
+      await f.set(refInfos(code), { ...infos, etat: 'attente', places: '', actif: f.serverTimestamp() });
+    }
     const fiches = joueurs.val() ?? {};
     const limite = Date.now() - DUREE_PLACE * 1000;
     const places = Array.from({ length: JOUEURS_MAX }, (_, i) => i);
     const place = places.find((i) => fiches[i]?.uid === f.uid) // page rechargée : on retrouve sa place
-      ?? places.find((i) => !fiches[i] || fiches[i].absent || fiches[i].vu < limite);
+      ?? places.find((i) => !fiches[i])
+      // Jamais celle du créateur : il est souvent absent un moment, le temps d'envoyer le code
+      ?? places.find((i) => fiches[i].uid !== infos.createur && (fiches[i].absent || fiches[i].vu < limite));
     if (place === undefined) throw new Refus('Ce salon est complet.');
     try {
       await f.set(refJoueur(code, place), nouvelleFiche(pseudo));
@@ -151,6 +159,32 @@ async function rejoindre(code, pseudo) {
       if (!refuse(erreur) || essai === ESSAIS) throw erreur;
     }
   }
+}
+
+// Rend une place obtenue trop tard, sauf si on l'occupe de nouveau après un autre essai
+async function rendrePlace({ code, place }) {
+  if (salon?.code !== code) await f.remove(refJoueur(code, place));
+}
+
+// Nos fiches sont refusées : absents un moment, un autre a pris notre place. On en reprend une.
+async function reprendrePlace(ici) {
+  let nouvelle;
+  try {
+    nouvelle = await rejoindre(ici.code, ici.pseudo);
+  } catch (erreur) {
+    if (salon !== ici) return;
+    if (erreur instanceof Refus) sortir(erreur.message);
+    else if (refuse(erreur)) sortir('Tu as été absent trop longtemps.');
+    return;                         // connexion coupée : on réessaiera au prochain envoi
+  }
+  if (salon !== ici) {              // parti entre-temps
+    await rendrePlace(nouvelle).catch(() => {});
+    deconnecter();
+    return;
+  }
+  for (const arreter of ici.ecoutes) arreter();
+  f.onDisconnect(f.child(refJoueur(ici.code, ici.place), 'absent')).cancel().catch(() => {});
+  entrer(nouvelle, ici.pseudo);
 }
 
 // Entrée dans la salle d'attente : on écoute le salon et les fiches des autres, pas la nôtre
@@ -166,6 +200,8 @@ function entrer({ code, place }, pseudo) {
     enVol: false, envoye: -Infinity, confirme: -Infinity, aEnvoyer: false, refus: 0,
     ecritures: 0,                   // changements du salon pas encore confirmés par le serveur
     ecartHorloge: Date.now() / 1000 - maintenant(), precision: Infinity,
+    decalage: 0,                    // ms entre l'heure de l'appareil et celle du serveur, estimé par Firebase
+    connexions: 0,                  // une mesure de l'horloge à cheval sur deux connexions ne vaut rien
   };
   salon = ici;
   const vivant = (action) => (...args) => { if (salon === ici) action(...args); };
@@ -174,16 +210,22 @@ function entrer({ code, place }, pseudo) {
   for (let i = 0; i < JOUEURS_MAX; i++) {
     if (i !== place) ici.ecoutes.push(f.onValue(refJoueur(code, i), vivant((d) => recevoirFiche(i, d.val())), panne));
   }
+  // Première estimation de l'heure du serveur, en attendant notre propre mesure (voir reglerHorloge)
+  const estimerHorloge = () => { ici.ecartHorloge = (Date.now() + ici.decalage) / 1000 - maintenant(); };
+  ici.ecoutes.push(f.onValue(f.ref(f.base, '.info/serverTimeOffset'), vivant((d) => {
+    ici.decalage = d.val() ?? 0;
+    if (ici.precision === Infinity) estimerHorloge();
+  })));
   // À chaque (re)connexion, on demande au serveur de nous marquer absents si elle se coupe : onglet
   // fermé, téléphone en veille… Notre prochaine fiche efface cette marque.
   ici.ecoutes.push(f.onValue(f.ref(f.base, '.info/connected'), vivant((d) => {
     if (!d.val()) return;
     f.onDisconnect(f.child(refJoueur(code, place), 'absent')).set(true).catch((erreur) => console.warn('En ligne :', erreur));
+    // maintenant() a pu s'arrêter pendant la veille du téléphone : on remesure l'horloge
+    ici.connexions++;
+    ici.precision = Infinity;
+    estimerHorloge();
     ici.aEnvoyer = true;
-  })));
-  // Première estimation de l'heure du serveur, si la course part avant notre propre mesure
-  ici.ecoutes.push(f.onValue(f.ref(f.base, '.info/serverTimeOffset'), vivant((d) => {
-    if (ici.precision === Infinity) ici.ecartHorloge = (Date.now() + (d.val() ?? 0)) / 1000 - maintenant();
   })));
   ici.aEnvoyer = true;              // règle l'horloge à la prochaine seconde
   afficher();
@@ -197,7 +239,8 @@ function recevoirSalon(donnees) {
   salon.donnees = donnees;
   // Chez le créateur, « actif » est d'abord une estimation : on attend l'heure exacte du serveur,
   // la même pour tous
-  if (donnees.etat === 'course' && !salon.ecritures && donnees.manche > salon.manche) {
+  // Encore en course alors que le créateur a rouvert le salon et relancé : on finit la nôtre
+  if (donnees.etat === 'course' && !salon.ecritures && donnees.manche > salon.manche && !enPartie()) {
     salon.manche = donnees.manche;
     const places = [...donnees.places].map(Number);
     if (places.includes(salon.place) && salon.pret) demarrer({ ...donnees, places });
@@ -230,6 +273,7 @@ function recevoirFiche(place, donnees) {
   const age = connu ? 0 : Math.max(0, heureServeur() - fiche.vu / 1000);
   salon.fiches[place] = { ...fiche, recu: maintenant() - age };
   if (enPartie() && fiche.manche === salon.manche && fiche.etat && !fiche.absent && salon.partie.places.includes(place)) {
+    salon.partie.vus[place] = maintenant();
     course.recevoirEtat(place, fiche.etat, fiche.robots);
   }
   if (!enPartie()) afficher();
@@ -252,8 +296,13 @@ function sortir(message = '') {
   f.remove(ferme ? refSalon(ancien.code) : refJoueur(ancien.code, ancien.place))
     .then(() => { if (ferme) oublierSalon(ancien.code); })
     .catch((erreur) => console.warn('En ligne :', erreur)) // sinon, le ménage s'en chargera
-    .then(() => { if (!salon && !occupe) f.goOffline(f.base); }); // libère une des 100 connexions
+    .then(deconnecter);
   afficher(message);
+}
+
+// Libère une des 100 connexions de l'offre gratuite, si on n'en a plus besoin
+function deconnecter() {
+  if (f && !salon && !occupe) f.goOffline(f.base);
 }
 
 // Ménage. Un salon resté ouvert (onglet fermé d'un coup, batterie vide…) ne peut être supprimé par un
@@ -282,6 +331,7 @@ async function envoyer() {
   const { partie } = ici;
   const etat = enPartie() ? course.monEtat() : partie?.dernierEtat;
   const avant = maintenant();
+  const { connexions } = ici;
   ici.enVol = true;
   ici.envoye = avant;
   ici.aEnvoyer = false;
@@ -292,12 +342,16 @@ async function envoyer() {
     });
     ici.refus = 0;
     if (partie && etat?.fini) partie.finiEnvoye = true;
-    if (!partie || heureServeur() < partie.depart - 1) await reglerHorloge(ici, avant, maintenant());
+    // En pleine course, seulement si on vient de se reconnecter
+    if (!partie || ici.precision === Infinity || maintenant() + ici.ecartHorloge < partie.depart - 1) {
+      await reglerHorloge(ici, avant, maintenant(), connexions);
+    }
   } catch (erreur) {
     console.warn('En ligne : envoi', erreur);
     ici.aEnvoyer = true;
-    // Refus répétés : absents si longtemps que la place a été reprise, ou le salon supprimé
-    if (salon === ici && ++ici.refus >= 4 && !ici.partie) sortir('Tu as été absent trop longtemps.');
+    // Deux refus de suite : notre place a été prise. Pendant une course, on attend d'en être sorti.
+    if (refuse(erreur)) ici.refus++;
+    if (salon === ici && ici.refus >= 2 && !ici.partie) await reprendrePlace(ici);
   } finally {
     ici.enVol = false;
     ici.confirme = maintenant();
@@ -312,10 +366,10 @@ setInterval(() => {
 
 // Horloge commune : on relit l'heure que le serveur vient d'écrire dans notre fiche. Plus l'aller-retour
 // était court, plus la mesure est juste : on garde la meilleure.
-async function reglerHorloge(ici, avant, apres) {
+async function reglerHorloge(ici, avant, apres, connexions) {
   if (apres - avant >= ici.precision) return;
   const vu = (await f.get(f.child(refJoueur(ici.code, ici.place), 'vu'))).val();
-  if (!vu) return;
+  if (!vu || connexions !== ici.connexions) return; // reconnectés pendant la mesure : on la refera
   ici.precision = apres - avant;
   ici.ecartHorloge = vu / 1000 - (avant + apres) / 2;
 }
@@ -346,7 +400,7 @@ async function lancer() {
 function demarrer({ graine, piste, places, actif }) {
   const ici = salon;
   const depart = actif / 1000 + DELAI_DEPART;
-  const partie = { depart, places, finie: false, debut: maintenant(), muets: new Set(), image: maintenant(), finiEnvoye: false, dernierEtat: null };
+  const partie = { depart, places, finie: false, debut: maintenant(), vus: {}, muets: new Set(), image: maintenant(), finiEnvoye: false, dernierEtat: null };
   ici.partie = partie;
   ici.pret = false;
 
@@ -402,7 +456,8 @@ function chaqueImage() {
   if (coupe) course.signalerCoupure();
   for (const place of partie.places) {
     if (place === salon.place) continue;
-    const dernier = Math.max(salon.fiches[place]?.recu ?? 0, partie.debut);
+    // Seules comptent les fiches de cette course : un joueur revenu dans la salle d'attente en envoie aussi
+    const dernier = Math.max(partie.vus[place] ?? 0, partie.debut);
     if (t - dernier < SILENCE_MAX) partie.muets.delete(place);
     else if (!partie.muets.has(place)) {
       partie.muets.add(place);
@@ -537,24 +592,26 @@ async function tenter(action) {
   occupe = true;
   afficher('Connexion…');
   let message = '';
-  let abandon = false;
+  let entre = false;
   const tentative = connecter().then(() => {
     f.goOnline(f.base);
     return action(pseudo);
   });
-  // Réponse arrivée trop tard, ou écran fermé entre-temps : on rend la place
-  tentative.then(({ code, place }) => { if (abandon) f.remove(refJoueur(code, place)).catch(() => {}); }, () => {});
   try {
     const place = await avecDelai(tentative);
-    if (ui.ecran.open) entrer(place, pseudo);
-    else f.remove(refJoueur(place.code, place.place)).catch(() => {});
+    if (ui.ecran.open) {
+      entrer(place, pseudo);
+      entre = true;
+    }
     supprimerVieuxSalons().catch((erreur) => console.warn('En ligne : ménage', erreur));
   } catch (erreur) {
-    abandon = true;
     message = messageErreur(erreur);
   }
   occupe = false;
   afficher(message);
+  // Code erroné, salon complet, réponse trop tardive ou écran fermé. On attend la fin de la tentative :
+  // coupée en route, son écriture repartirait à la prochaine connexion.
+  if (!entre) tentative.then(rendrePlace).catch(() => {}).then(deconnecter);
 }
 
 // Appelé une fois par jeu.js, quand tout est prêt

@@ -140,8 +140,12 @@ python3 -m http.server 8000
     créateur), `joueurs/{0..3}` (une fiche par place) et `evenements/{manche}` (objets lancés).
     Connexion anonyme, une par onglet (Authentication → Sign-in method → Anonyme).
   - La base ne garde ni `null` ni liste vide : `lireFiche` les remet à la réception.
-  - Joueur déconnecté : le serveur écrit `absent: true` dans sa fiche (`onDisconnect`) ; sa place est
-    libre avant le départ, et il peut revenir pendant la course.
+  - Joueur déconnecté : le serveur écrit `absent: true` dans sa fiche (`onDisconnect`) ; sa place peut
+    être reprise avant le départ s'il n'y en a plus de vide, et il peut revenir pendant la course. Celle du
+    créateur est protégée (`rejoindre` et règles). Nos fiches refusées : `reprendrePlace`.
+  - Créateur qui recharge en pleine course : en retapant son code (même onglet), il rouvre le salon ; les
+    autres finissent leur course et ignorent une nouvelle manche tant que `enPartie()`.
+  - Horloge remesurée à chaque reconnexion : `performance.now()` peut s'arrêter pendant la veille.
   - Ménage : chaque appareil retient les salons qu'il a créés (`animeRun.mesSalons`) et supprime ceux
     restés ouverts plus d'une heure (`supprimerVieuxSalons`). La règle `.read` de `salons` (lister les
     vieux salons) est refusée par le vrai serveur et ne sert donc à rien : à enlever un jour.

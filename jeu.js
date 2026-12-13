@@ -1319,6 +1319,11 @@ document.getElementById('boutonInfini').addEventListener('click', () => {
 });
 document.getElementById('revoirTutoriel').addEventListener('click', () => {
   document.getElementById('ecranReglages').close();
+  if (partie.etat === 'rivaux') { // ranger la course (en ligne : quitter aussi le salon)
+    enPause = false;
+    ecranPause.close(); // restée ouverte sous les réglages
+    course.quitter();
+  }
   if (partie.etat !== 'accueil') retourAccueil();
   oublierTutoriel();
   demarrer();
