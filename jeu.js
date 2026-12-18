@@ -27,13 +27,45 @@ const GRAVITE = 28;
 // Obstacles et pièces
 const Z_APPARITION = -110;          // où naissent les rangées (caché dans la brume)
 const Z_PREMIERE_RANGEE = -45;      // laisse un moment de calme au départ
-const ESPACEMENT_MIN = 12;          // distance minimale entre deux rangées (unités)
-const ESPACEMENT_TEMPS = [0.75, 1.3]; // écart entre rangées, en secondes de course (s'adapte à la vitesse)
-const PROBA_BARRIERE = 0.35;        // pour chaque couloir non garanti libre
-const PROBA_BLOC = 0.35;
+const ESPACEMENT_MIN = 12;          // distance minimale entre deux rangées au hasard (unités)
+const ESPACEMENT_MIN_SEQUENCE = 4;  // pareil dans une séquence dessinée (son rythme est en secondes)
 const PROBA_PIECES = 0.6;           // chance qu'une rangée soit accompagnée de pièces
 const HAUTEUR_BARRIERE = 0.75;      // à sauter (le saut monte à ~1,6)
 const HAUTEUR_BLOC = 2.8;           // trop haut pour être sauté
+
+// Difficulté du mode infini : elle va de 0 à 1 et monte d'un cran à chaque niveau.
+// Chaque réglage donne [valeur à difficulté 0, valeur à difficulté 1].
+const NIVEAUX = [ // [distance où commence le niveau, difficulté] : niveau 1, niveau 2…
+  [0, 0], [400, 0.08], [1000, 0.18], [1700, 0.3], [2500, 0.42],
+  [3400, 0.55], [4300, 0.7], [5300, 0.85], [6400, 1],
+];
+const DIFFICULTE = {
+  ecartMin: [0.75, 0.6],              // écart entre deux rangées au hasard, en secondes de course :
+  ecartMax: [1.3, 0.95],              //   tiré entre ecartMin et ecartMax (s'adapte donc à la vitesse)
+  probaObstacle: [0.35, 0.45],        // chance d'une barrière, et autant d'un bloc, dans un couloir non garanti libre
+  probaDeplacerLibre: [0.35, 0.8],    // chance que le couloir libre change d'une rangée à la suivante
+  probaSequence: [0.08, 0.45],        // chance qu'une séquence dessinée remplace une rangée au hasard
+  rythmeSequence: [1.15, 0.85],          // écarts des séquences multipliés par ce nombre
+};
+
+// Séquences dessinées à la main, mêlées aux rangées tirées au hasard (et parfois jouées en miroir).
+// Chaque rangée : [secondes depuis la précédente, couloirs gauche / milieu / droite]
+//   '.' vide, 'o' vide avec une ligne de pièces, 'b' barrière, '^' barrière avec un arc de pièces, 'B' bloc.
+// niveau 0 : dès le départ ; 1 : à partir d'un tiers de la difficulté (niveau 5 du jeu) ;
+// 2 : à partir des deux tiers (niveau 7).
+// Laisser au moins 0,4 s entre deux rangées, et 0,7 s entre deux barrières à sauter dans le même couloir.
+const ECART_AVANT_SEQUENCE = 0.8;   // secondes au moins avant la première rangée d'une séquence
+const SEQUENCES = [
+  { nom: 'slalom', niveau: 0, rangees: [[0, 'BBo'], [0.75, 'oBB'], [0.75, 'BBo']] },
+  { nom: 'tunnel', niveau: 0, rangees: [[0, 'BoB'], [0.35, 'BoB'], [0.35, 'BoB'], [0.35, 'B^B']] },
+  { nom: 'escalier', niveau: 0, rangees: [[0, '^bB'], [0.8, 'B^b'], [0.8, 'bB^']] },
+  { nom: 'zigzag', niveau: 1, rangees: [[0, 'BBo'], [0.5, 'BoB'], [0.5, 'oBB'], [0.5, 'BoB'], [0.5, 'BBo']] },
+  { nom: 'haies', niveau: 1, rangees: [[0, 'B^B'], [0.75, 'B^B'], [0.75, 'B^B'], [0.6, 'oBB']] },
+  { nom: 'saut-esquive', niveau: 1, rangees: [[0, 'bbb'], [0.55, 'oBB'], [0.75, 'BB^'], [0.8, 'bbb']] },
+  { nom: 'grand-slalom', niveau: 2, rangees: [[0, 'BBo'], [0.55, 'oBB'], [0.55, 'BBo'], [0.55, 'oBB'], [0.45, 'BoB']] },
+  { nom: 'piege', niveau: 2, rangees: [[0, '^BB'], [0.45, 'BoB'], [0.5, 'BB^'], [0.75, 'bbb'], [0.5, 'BoB']] },
+  { nom: 'couloir-piege', niveau: 2, rangees: [[0, 'B^B'], [0.45, 'BBo'], [0.75, '^BB'], [0.45, 'BoB'], [0.45, 'oBB']] },
+];
 
 // Score
 const POINTS_PAR_UNITE = 1;         // le score monte avec la distance parcourue
@@ -616,36 +648,83 @@ function viderPiste() {
 }
 
 
-// Une rangée = ce qu'on trouve dans les 3 couloirs à une même profondeur.
-// Un couloir est toujours laissé entièrement libre : jamais 3 couloirs bloqués.
-function genererRangee(z) {
-  const libre = auHasard([-1, 0, 1]);
-  const contenu = {};
-  for (const c of [-1, 0, 1]) {
-    if (c === libre) { contenu[c] = null; continue; }
-    const r = Math.random();
-    contenu[c] = r < PROBA_BARRIERE ? 'barriere' : r < PROBA_BARRIERE + PROBA_BLOC ? 'bloc' : null;
-  }
-  // Au moins un obstacle par rangée
-  if (!contenu[-1] && !contenu[0] && !contenu[1]) {
-    contenu[auHasard([-1, 0, 1].filter((c) => c !== libre))] = 'barriere';
-  }
-  for (const c of [-1, 0, 1]) if (contenu[c]) placer(contenu[c], c, z);
+// Une rangée = ce qu'on trouve dans les 3 couloirs à une même profondeur, écrite comme dans
+// SEQUENCES ('B..', 'o^B'…). Les rangées tirées au hasard laissent toujours un couloir libre.
+const SYMBOLES = { b: 'barriere', '^': 'barriere', B: 'bloc' };
 
-  if (Math.random() < PROBA_PIECES) {
-    // Parfois, un bonus prend la place d'une des pièces du groupe
-    const rangBonus = Math.random() < PROBA_BONUS ? Math.floor(Math.random() * 4) : -1;
-    const type = (rang) => (rang === rangBonus ? auHasard(TYPES_BONUS) : 'piece');
-    const couloir = auHasard([-1, 0, 1].filter((c) => contenu[c] !== 'bloc'));
-    if (contenu[couloir] === 'barriere') {
+function genererRangee(z, couloirs, place) {
+  const pieces = [...couloirs].findIndex((s) => s === 'o' || s === '^');
+  // Parfois, un bonus prend la place d'une des pièces du groupe
+  const rangBonus = pieces >= 0 && Math.random() < PROBA_BONUS ? Math.floor(Math.random() * 4) : -1;
+  const type = (rang) => (rang === rangBonus ? auHasard(TYPES_BONUS) : 'piece');
+  [...couloirs].forEach((s, i) => {
+    const c = i - 1;
+    if (SYMBOLES[s]) placer(SYMBOLES[s], c, z);
+    if (s === '^') {
       // Arc de pièces au-dessus de la barrière : on les attrape en sautant
       for (let k = -2; k <= 2; k++) {
-        placer(type(k + 2), couloir, z + k * 1.8, 0.9 + 1.1 * Math.cos((k / 2) * (Math.PI / 2)));
+        placer(type(k + 2), c, z + k * 1.8, 0.9 + 1.1 * Math.cos((k / 2) * (Math.PI / 2)));
       }
-    } else {
-      // Ligne de pièces juste avant la rangée
-      for (let k = 1; k <= 4; k++) placer(type(k - 1), couloir, z + k * 2, 0.9);
+    } else if (s === 'o') {
+      // Ligne de pièces juste avant la rangée (moins de pièces si la rangée précédente est proche)
+      const n = Math.min(4, Math.floor((place - 1) / 2));
+      for (let k = 1; k <= n; k++) placer(type(k - 1), c, z + k * 2, 0.9);
     }
+  });
+}
+
+// Niveau atteint (1, 2…) d'après la distance, difficulté correspondante (0 → 1)
+// et réglage correspondant, entre sa valeur à difficulté 0 et sa valeur à difficulté 1
+const niveauAtteint = () => NIVEAUX.findLastIndex(([distance]) => partie.distance >= distance) + 1;
+const difficulte = () => NIVEAUX[partie.niveau - 1][1];
+const selonDifficulte = ([depart, max]) => THREE.MathUtils.lerp(depart, max, difficulte());
+
+let dernierLibre = 0; // couloir libre de la dernière rangée tirée au hasard
+
+function rangeeAuHasard() {
+  const autres = [-1, 0, 1].filter((c) => c !== dernierLibre);
+  const libre = Math.random() < selonDifficulte(DIFFICULTE.probaDeplacerLibre) ? auHasard(autres) : dernierLibre;
+  dernierLibre = libre;
+  const p = selonDifficulte(DIFFICULTE.probaObstacle);
+  const contenu = [-1, 0, 1].map((c) => {
+    if (c === libre) return '.';
+    const r = Math.random();
+    return r < p ? 'b' : r < 2 * p ? 'B' : '.';
+  });
+  // Au moins un obstacle par rangée
+  if (contenu.every((s) => s === '.')) contenu[auHasard(autres) + 1] = 'b';
+  if (Math.random() < PROBA_PIECES) {
+    const i = auHasard([0, 1, 2].filter((k) => contenu[k] !== 'B'));
+    contenu[i] = contenu[i] === 'b' ? '^' : 'o';
+  }
+  return contenu.join('');
+}
+
+// Rangées à venir : [écart en secondes avant la rangée, couloirs, distance minimale].
+// Une séquence y est versée d'un coup.
+const fileRangees = [];
+const ecartAuHasard = () => hasard(selonDifficulte(DIFFICULTE.ecartMin), selonDifficulte(DIFFICULTE.ecartMax));
+
+function remplirFile() {
+  const d = difficulte();
+  const possibles = SEQUENCES.filter((s) => s.niveau <= d * 3);
+  if (Math.random() < selonDifficulte(DIFFICULTE.probaSequence)) {
+    const sequence = auHasard(possibles);
+    const miroir = Math.random() < 0.5;
+    const rythme = selonDifficulte(DIFFICULTE.rythmeSequence);
+    sequence.rangees.forEach(([ecart, couloirs], i) => {
+      fileRangees.push([
+        i === 0 ? Math.max(ECART_AVANT_SEQUENCE, ecartAuHasard()) : ecart * rythme,
+        miroir ? [...couloirs].reverse().join('') : couloirs,
+        i === 0 ? ESPACEMENT_MIN : ESPACEMENT_MIN_SEQUENCE,
+      ]);
+    });
+    // La rangée qui suit une séquence part du couloir où elle finit
+    const fin = fileRangees[fileRangees.length - 1][1];
+    dernierLibre = [...fin].findIndex((s) => s === '.' || s === 'o') - 1;
+    if (dernierLibre < -1) dernierLibre = 0;
+  } else {
+    fileRangees.push([ecartAuHasard(), rangeeAuHasard(), ESPACEMENT_MIN]);
   }
 }
 
@@ -653,10 +732,15 @@ let zDerniereRangee = 0;
 let prochainEspacement = 0;
 
 function genererSiBesoin() {
-  while (zDerniereRangee - prochainEspacement >= Z_APPARITION) {
-    zDerniereRangee -= prochainEspacement;
-    genererRangee(zDerniereRangee);
-    prochainEspacement = Math.max(ESPACEMENT_MIN, partie.vitesse * hasard(...ESPACEMENT_TEMPS));
+  for (;;) {
+    if (!fileRangees.length) remplirFile();
+    const [ecart, couloirs, minimum] = fileRangees[0];
+    const place = prochainEspacement || Math.max(minimum, partie.vitesse * ecart);
+    if (zDerniereRangee - place < Z_APPARITION) break;
+    fileRangees.shift();
+    zDerniereRangee -= place;
+    prochainEspacement = 0;
+    genererRangee(zDerniereRangee, couloirs, place);
   }
 }
 
@@ -841,6 +925,8 @@ function animerBonus(dt) {
 // ---------------------------------------------------------------------------
 const ui = {
   hud: document.getElementById('hud'),
+  passageNiveau: document.getElementById('passageNiveau'),
+  numeroNiveau: document.getElementById('numeroNiveau'),
   score: document.getElementById('score'),
   pieces: document.getElementById('pieces'),
   depart: document.getElementById('ecranDepart'),
@@ -864,6 +950,7 @@ const partie = {
   etat: 'accueil', // 'accueil' | 'course' | 'fin' (mode infini) | 'rivaux' (mode Course, voir course.js)
   vitesse: VITESSE_DEPART,
   distance: 0,
+  niveau: 1,        // mode infini : monte avec la distance (NIVEAUX)
   pieces: 0,
   secousse: 0,
   dashRestant: 0,   // secondes de dash restantes
@@ -953,6 +1040,8 @@ function reinitialiser() {
   Object.assign(joueur, { couloir: 0, x: 0, y: 0, vy: 0, auSol: true, trebuche: 0, choc: 0, glisse: 0 });
   partie.vitesse = VITESSE_DEPART;
   partie.distance = 0;
+  partie.niveau = 1;
+  ui.passageNiveau.hidden = true;
   partie.pieces = 0;
   partie.secousse = 0;
   partie.dashRestant = 0;
@@ -984,14 +1073,28 @@ function demarrer() {
 
 // La vraie partie s'enchaîne sans coupure : on remet juste les compteurs à zéro
 function commencerApresTutoriel() {
-  Object.assign(partie, { vitesse: VITESSE_DEPART, distance: 0, dashRecharge: 0 });
+  Object.assign(partie, { vitesse: VITESSE_DEPART, distance: 0, niveau: 1, dashRecharge: 0 });
   preparerRangees();
   sons.depart();
 }
 
+// Passage de niveau : grand titre au centre et petite fanfare. Les rangées déjà
+// en file gardent l'ancien rythme : la nouvelle difficulté arrive une seconde plus tard.
+function passerNiveau() {
+  partie.niveau = niveauAtteint();
+  ui.numeroNiveau.textContent = partie.niveau;
+  ui.passageNiveau.hidden = false;
+  ui.passageNiveau.classList.remove('entre');
+  void ui.passageNiveau.offsetWidth; // relance l'animation
+  ui.passageNiveau.classList.add('entre');
+  sons.niveau();
+}
+
 function preparerRangees() {
   zDerniereRangee = Z_PREMIERE_RANGEE + ESPACEMENT_MIN;
-  prochainEspacement = ESPACEMENT_MIN;
+  prochainEspacement = ESPACEMENT_MIN; // la première rangée arrive à Z_PREMIERE_RANGEE
+  fileRangees.length = 0;
+  dernierLibre = 0;
   genererSiBesoin();
 }
 
@@ -1508,7 +1611,10 @@ function avancer(dt) {
     mettreAJourDash(dt);
     mettreAJourBonus(dt);
     dz = vitesseEffective() * dt;
-    if (!tutorielActif()) partie.distance += dz;
+    if (!tutorielActif()) {
+      partie.distance += dz;
+      if (niveauAtteint() > partie.niveau) passerNiveau();
+    }
     avancerPiste(dz);
     avancerObjets(dz, dt);
     if (!tutorielActif()) genererSiBesoin();
@@ -1654,4 +1760,4 @@ window.__jeuDemarre = true;
 document.getElementById('erreur').hidden = true;
 // Accès pratique pour le débogage / les tests dans la console
 window.__jeu = {
-  avancer, figer: (oui) => { fige = oui; }, auto, mettreEnPause, get enPause() { return enPause; }, rendu, reglages, soleil, joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, changerCouloir, sauter, lancerDash, demarrer, scoreActuel, course: course.debogage, multi: debogageMulti, missions: debogageMissions };
+  avancer, figer: (oui) => { fige = oui; }, auto, mettreEnPause, get enPause() { return enPause; }, rendu, reglages, soleil, joueur, partie, sons, musique, objets, particules, pointsTrainee, ips, bonus, placer, difficulte, niveauAtteint, fileRangees, changerCouloir, sauter, lancerDash, demarrer, scoreActuel, course: course.debogage, multi: debogageMulti, missions: debogageMissions };

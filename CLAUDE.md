@@ -96,8 +96,20 @@ python3 -m http.server 8000
 - États de partie (`partie.etat`, changé par `changerEtat`) : `accueil` (menu) → `course` (infini) →
   `fin` (Game Over, « Rejouer » ou Entrée), ou `rivaux` (mode Course).
 - Obstacles générés par rangées (`genererRangee`) : barrières basses (à sauter) et blocs
-  hauts (à éviter). Un couloir est toujours laissé libre. L'espacement entre rangées est
-  exprimé en secondes de course, donc s'adapte à la vitesse.
+  hauts (à éviter). Une rangée s'écrit comme une chaîne de 3 caractères (gauche / milieu / droite :
+  `.` vide, `o` pièces, `b` barrière, `^` barrière + arc de pièces, `B` bloc). Les rangées tirées
+  au hasard (`rangeeAuHasard`) laissent toujours un couloir libre. L'espacement entre rangées est
+  exprimé en secondes de course, donc s'adapte à la vitesse. Les rangées à venir attendent dans
+  `fileRangees`.
+- Niveaux du mode infini (`NIVEAUX` : distance de départ et difficulté de chacun, 9 niveaux, le dernier
+  vers 3 min 30) : `partie.niveau`, `passerNiveau` (titre `#passageNiveau` + `sons.niveau`). La
+  difficulté (`DIFFICULTE`, `difficulte()` de 0 à 1) monte d'un cran à chaque niveau : rangées plus
+  serrées, plus d'obstacles, couloir libre qui change plus souvent, plus de séquences.
+- Séquences dessinées (`SEQUENCES` : slalom, tunnel, haies…) : enchaînements écrits à la main, avec un
+  niveau (0, 1, 2) débloqué par la difficulté, joués parfois en miroir. Une séquence peut bloquer les
+  3 couloirs (`bbb` : il faut sauter). Chacune a été vérifiée avec la vraie physique du jeu : un joueur
+  qui agit au plus toutes les 0,25 s passe, quel que soit son couloir de départ. Le Dash raccourcit les
+  écarts (×1,6 de vitesse) : c'est voulu, c'est le risque du Dash.
 - Pièces dorées qui tournent : en ligne dans un couloir, ou en arc au-dessus d'une barrière.
 - Bonus (`bonus`, réglages `PROBA_BONUS`, `TYPES_BONUS`, `DUREE_BONUS`) : remplacent parfois une
   pièce d'un groupe. Aimant (`attirer`, anneaux au sol), bouclier (`casserBouclier`, bulle ;

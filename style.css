@@ -1993,3 +1993,62 @@ body:has(#ecranArrivee:not([hidden])) #boutonPause,
 body:has(#ecranArrivee:not([hidden])) #boutonSon {
   display: none;
 }
+
+/* Passage de niveau (mode infini) : grand titre manga qui claque puis s'envole */
+#passageNiveau {
+  position: fixed;
+  top: 26%;
+  left: 0;
+  z-index: 2;
+  width: 100%;
+  color: #ffe14f;
+  font-size: clamp(44px, min(13vw, 18vh), 120px);
+  line-height: 1;
+  text-align: center;
+  text-transform: uppercase;
+  -webkit-text-stroke: 3px #1b1b2f;
+  text-shadow: 5px 5px 0 #ff4f8b;
+  pointer-events: none;
+  opacity: 0;
+}
+
+#passageNiveau small {
+  display: block;
+  margin-top: 6px;
+  color: #fff;
+  font-size: 0.38em;
+  -webkit-text-stroke: 2px #1b1b2f;
+  text-shadow: 3px 3px 0 #1b1b2f;
+}
+
+#passageNiveau.entre {
+  animation: passage-niveau 2.2s ease both;
+}
+
+/* Pas de titre qui reste figé en pause, ni sur l'écran de fin */
+body:not([data-etat='course']) #passageNiveau {
+  display: none;
+}
+
+@keyframes passage-niveau {
+  0% {
+    opacity: 0;
+    transform: scale(2.4) rotate(-8deg);
+  }
+
+  12% {
+    opacity: 1;
+    transform: scale(0.92) rotate(-4deg);
+  }
+
+  20%,
+  80% {
+    opacity: 1;
+    transform: scale(1) rotate(-4deg);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(-40px) scale(1.05) rotate(-4deg);
+  }
+}
