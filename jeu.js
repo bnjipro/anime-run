@@ -1056,6 +1056,7 @@ function reinitialiser() {
 function changerEtat(etat) {
   partie.etat = etat;
   document.body.dataset.etat = etat;
+  if (ombresEnAttente && !partieLancee()) appliquerQualite(ombresEnAttente);
 }
 
 function demarrer() {
@@ -1658,17 +1659,27 @@ function avancer(dt) {
 // Adaptation à la taille de la fenêtre
 // ---------------------------------------------------------------------------
 // Applique une entrée de QUALITES (réglage du joueur ; « auto » commence par la plus belle)
+// Allumer ou éteindre les ombres oblige le navigateur à recompiler tous les shaders : sur
+// iPhone, le jeu se fige alors une fraction de seconde. Pendant une partie, ce changement
+// attend donc la fin de la course (changerEtat) ; le reste s'applique tout de suite.
+let ombresEnAttente = null;
+
 function appliquerQualite(nom) {
   const { densite, ombres, flocons, contours } = QUALITES[nom];
   rendu.setPixelRatio(Math.min(window.devicePixelRatio, densite));
+  petales.count = Math.round(NB_PETALES * flocons);
+  montrerContours(contours);
+  if (partieLancee() && soleil.castShadow !== ombres > 0) {
+    ombresEnAttente = nom;
+    return;
+  }
+  ombresEnAttente = null;
   soleil.castShadow = ombres > 0;
   if (ombres > 0 && soleil.shadow.mapSize.x !== ombres) {
     soleil.shadow.mapSize.set(ombres, ombres);
     soleil.shadow.map?.dispose(); // recréée à la bonne taille à l'image suivante
     soleil.shadow.map = null;
   }
-  petales.count = Math.round(NB_PETALES * flocons);
-  montrerContours(contours);
 }
 
 // Qualité « auto » : si le jeu rame plusieurs secondes d'affilée, on descend d'un cran. Si cela n'a

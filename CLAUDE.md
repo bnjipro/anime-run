@@ -49,6 +49,8 @@ python3 -m http.server 8000
   et sans texture. Le mode infini se joue toujours dans `cerisiers`.
 - Qualité (`QUALITES`) : « auto » part de haute et descend d'un cran sous 48 images/s
   (`adapterQualite`) ; si baisser ne change rien, il remonte et n'y touche plus.
+  Pendant une course, allumer/éteindre les ombres attend la fin (`ombresEnAttente`, appliqué dans
+  `changerEtat`) : ça recompile tous les shaders et figeait le jeu sur iPhone.
 - Les pièces de la piste sont de simples repères, dessinées en une fois par `dessinerPieces`.
 - Animations : `animerCoureur(modele, p, dt, vitesse, nomPose, elan)` calcule l'angle voulu de chaque
   articulation puis s'en approche en douceur. Ajouter une pose = ajouter une fonction à `POSES`.

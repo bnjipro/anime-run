@@ -1994,35 +1994,37 @@ body:has(#ecranArrivee:not([hidden])) #boutonSon {
   display: none;
 }
 
-/* Passage de niveau (mode infini) : grand titre manga qui claque puis s'envole */
+/* Passage de niveau (mode infini) : petit titre manga dans le ciel, sous le score et le Dash,
+   bref et un peu transparent pour ne jamais cacher la piste ni les obstacles */
 #passageNiveau {
   position: fixed;
-  top: 26%;
+  top: calc(118px + env(safe-area-inset-top, 0px));
   left: 0;
   z-index: 2;
   width: 100%;
   color: #ffe14f;
-  font-size: clamp(44px, min(13vw, 18vh), 120px);
+  font-size: clamp(22px, min(6vw, 7vh), 44px);
   line-height: 1;
   text-align: center;
   text-transform: uppercase;
-  -webkit-text-stroke: 3px #1b1b2f;
-  text-shadow: 5px 5px 0 #ff4f8b;
+  -webkit-text-stroke: 2px #1b1b2f;
+  text-shadow: 3px 3px 0 #ff4f8b;
   pointer-events: none;
   opacity: 0;
+  will-change: transform, opacity;
 }
 
 #passageNiveau small {
   display: block;
-  margin-top: 6px;
+  margin-top: 4px;
   color: #fff;
-  font-size: 0.38em;
-  -webkit-text-stroke: 2px #1b1b2f;
-  text-shadow: 3px 3px 0 #1b1b2f;
+  font-size: 0.45em;
+  -webkit-text-stroke: 1px #1b1b2f;
+  text-shadow: 2px 2px 0 #1b1b2f;
 }
 
 #passageNiveau.entre {
-  animation: passage-niveau 2.2s ease both;
+  animation: passage-niveau 1.4s ease both;
 }
 
 /* Pas de titre qui reste figé en pause, ni sur l'écran de fin */
@@ -2033,22 +2035,17 @@ body:not([data-etat='course']) #passageNiveau {
 @keyframes passage-niveau {
   0% {
     opacity: 0;
-    transform: scale(2.4) rotate(-8deg);
+    transform: translateY(-12px) scale(0.9) rotate(-3deg);
   }
 
-  12% {
-    opacity: 1;
-    transform: scale(0.92) rotate(-4deg);
-  }
-
-  20%,
-  80% {
-    opacity: 1;
-    transform: scale(1) rotate(-4deg);
+  15%,
+  75% {
+    opacity: 0.85;
+    transform: translateY(0) scale(1) rotate(-3deg);
   }
 
   100% {
     opacity: 0;
-    transform: translateY(-40px) scale(1.05) rotate(-4deg);
+    transform: translateY(-16px) scale(1) rotate(-3deg);
   }
 }
