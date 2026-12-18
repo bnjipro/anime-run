@@ -16,7 +16,7 @@ service cloud.firestore {
         && request.resource.data.pseudo.size() <= 12
         && request.resource.data.score is int
         && request.resource.data.score >= 0
-        && request.resource.data.score <= 100000
+        && request.resource.data.score <= 10000000
         && request.resource.data.pieces is int
         && request.resource.data.pieces >= 0
         && request.resource.data.pieces <= 10000
